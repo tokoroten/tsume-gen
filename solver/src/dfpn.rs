@@ -459,13 +459,18 @@ impl Prober {
             "df-pn ply bound out of range"
         );
         let (root, attacker) = self.root_of(position, options);
+        let seen = crate::assume::violations();
         self.begin(attacker, options);
         let mut work = root;
-        let verdict = match self.resolve(&mut work, options.max_ply) {
+        let mut verdict = match self.resolve(&mut work, options.max_ply) {
             Some(true) => Verdict::Proven,
             Some(false) => Verdict::Disproven,
             None => Verdict::Unknown,
         };
+        if crate::assume::violations() != seen {
+            // A fact the search relies on failed (`crate::assume`).
+            verdict = Verdict::Unknown;
+        }
         ProbeResult {
             verdict,
             max_ply: options.max_ply,
@@ -491,6 +496,7 @@ impl Prober {
             "df-pn ply bound out of range"
         );
         let (root, attacker) = self.root_of(position, options);
+        let seen = crate::assume::violations();
         self.begin(attacker, options);
         let mut work = root.clone();
         let mut verdict = Verdict::Disproven;
@@ -510,6 +516,11 @@ impl Prober {
                 }
             }
             bound += 2;
+        }
+        if crate::assume::violations() != seen {
+            // A fact the search relies on failed (`crate::assume`).
+            verdict = Verdict::Unknown;
+            mate_ply = None;
         }
         let pv = match mate_ply {
             Some(ply) => self.extract_pv(&root, ply),

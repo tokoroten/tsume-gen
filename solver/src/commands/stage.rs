@@ -76,6 +76,9 @@ pub(crate) fn run_solve_sfen(
     stdin: bool,
     position: PositionParallel,
 ) -> Result<()> {
+    if position.in_flight_rows != 0 {
+        bail!("--in-flight-rows applies to the JSONL commands (solve, reduce, reduce-accepted, probe), not solve-sfen");
+    }
     let attacker = match attacker.as_deref() {
         Some("b") => Some(BLACK),
         Some("w") => Some(WHITE),
@@ -292,7 +295,7 @@ pub(crate) fn run_stage_multi<F>(
 where
     F: Fn(&mut PipelineRecord, &mut Solver) -> Result<Vec<PipelineRecord>> + Send + Sync,
 {
-    run_stage_multi_with(parallel, position, None, None, None, stage)
+    run_stage_multi_with(parallel, position, None, None, None, None, stage)
 }
 
 /// [`run_stage_multi`] with the optional `--emit-negatives` side file: each
@@ -307,6 +310,7 @@ pub(crate) fn run_stage_multi_with<F>(
     negatives: Option<(String, tsume_solver::negatives::FinalizeOptions)>,
     records: Option<(RecordFiles, RecordEmit)>,
     budget_outs: Option<&BudgetOutsArgs>,
+    certificates: Option<&str>,
     stage: F,
 ) -> Result<()>
 where
@@ -326,13 +330,25 @@ where
             Some(args) => BudgetOutSink::create(args)?,
             None => None,
         },
+        certificates: certificates.map(CertificateSink::create).transpose()?,
     };
+    let certified = certificates.is_some();
     let finalize = negatives.map(|(_, options)| options);
     let emit = records.map(|(_, emit)| emit);
     // The reducer's commands only: the budget-out measurement.
     let meter = budget_outs.map(BudgetOutMeter::new);
     let workers = (resolve_threads(parallel) / position.threads_per_record()).max(1);
-    let schedule = Schedule::new(workers, 0);
+    // The memory bound's default follows the threads (before any solver).
+    tsume_solver::rule_b_deep::set_run_threads(resolve_threads(parallel));
+    // The split unbounded rungs: the frontier's job count follows the threads.
+    tsume_solver::rule_b_deep::set_unbounded_split(
+        position.rule_b_unbounded_split && !position.rule_b_bounded(),
+        resolve_threads(parallel),
+    );
+    tsume_solver::rule_b_deep::set_unbounded_parallel(
+        position.rule_b_unbounded_parallel && !position.rule_b_bounded(),
+    );
+    let schedule = Schedule::new(workers, position.in_flight_rows);
     let stats = run_jsonl(
         &schedule,
         || position.solver(),
@@ -352,6 +368,9 @@ where
             lines.push(write_json_line(&record)?);
             for record in extra.iter() {
                 lines.push(write_json_line(record)?);
+            }
+            if certified {
+                lines.extend(certificates_take()?);
             }
             if let (Some(meter), Some(input)) = (meter.as_ref(), measured.as_ref()) {
                 lines.extend(meter.finish(input)?);
@@ -377,6 +396,7 @@ where
     }
     sides.finish_negatives()?;
     sides.finish_records()?;
+    sides.finish_certificates()?;
     eprintln!("tsume-solver: {} records", stats.outputs);
     Ok(())
 }

@@ -1,6 +1,6 @@
 [package]
 name = "tsume-solver"
-version = "1.8.0"
+version = "1.9.1"
 edition = "2021"
 rust-version = "1.85"
 description = "High-performance offline strict-tsume solver and JSONL pipeline stages for TSUME"

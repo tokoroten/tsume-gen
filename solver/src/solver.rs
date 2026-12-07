@@ -592,11 +592,21 @@ impl Solver {
         self.node_budget = limits.node_budget;
         self.build_graph = build_graph;
         self.useless = rules.useless;
-        if self.compact.is_some() {
+        let seen = crate::assume::violations();
+        let mut result = if self.compact.is_some() {
             // The compact table (`compact.rs`).
-            return self.solve_compact(root_position, attacker, &limits, build_graph);
+            self.solve_compact(root_position, attacker, &limits, build_graph)
+        } else {
+            self.solve_sequential(root_position, attacker, &limits)
+        };
+        if crate::assume::violations() != seen {
+            // A fact the search relies on failed (`crate::assume`): no verdict.
+            result.outcome = Outcome::Unknown;
+            result.distance = None;
+            result.stats.budget_exhausted = true;
+            result.stats.exhaustive_within_bound = false;
         }
-        self.solve_sequential(root_position, attacker, &limits)
+        result
     }
 
     /// The search of [`Solver::solve`] (on either table);
@@ -1875,6 +1885,10 @@ impl OracleEntry {
             Outcome::Refuted => self.refuted_below = self.refuted_below.max(bound + 1),
             Outcome::Unknown => {}
         }
+        crate::assume::holds(
+            crate::assume::Fact::IntervalOrder,
+            self.mate == u8::MAX || self.mate >= self.refuted_below,
+        );
     }
 }
 
@@ -2161,6 +2175,9 @@ impl Futility {
         let Some(line) = line else {
             return false;
         };
+        if !line_holds(pos, attacker, line) {
+            return false;
+        }
         if !buf.buf[range.clone()].iter().all(|&m| line.interposes(m)) {
             return false;
         }
@@ -2281,7 +2298,10 @@ impl Futility {
             Some(0)
         } else {
             match safety.check_line() {
-                Some(line) if buf.buf[range.clone()].iter().all(|&m| line.interposes(m)) => {
+                Some(line)
+                    if line_holds(pos, attacker, line)
+                        && buf.buf[range.clone()].iter().all(|&m| line.interposes(m)) =>
+                {
                     let mut longest = Some(0u32);
                     let mut probe = CaptureProbe::default();
                     for index in range.clone() {
@@ -2321,7 +2341,22 @@ fn capture_forms(
     target: u8,
 ) -> [Option<Move>; 2] {
     debug_assert_eq!(pos.side, attacker);
-    checks_from_to(buf, pos, checker, target)
+    let mut forms = checks_from_to(buf, pos, checker, target);
+    for form in &mut forms {
+        let Some(m) = *form else {
+            continue;
+        };
+        let mut checks = !m.is_drop() && m.from == checker && m.to == target;
+        if checks {
+            let undo = pos.make(m);
+            checks = pos.is_in_check(opponent(attacker));
+            pos.unmake(m, undo);
+        }
+        if !crate::assume::holds(crate::assume::Fact::CaptureChecks, checks) {
+            *form = None;
+        }
+    }
+    forms
 }
 
 /// The checker's capture forms per interposition square of one defence node.
@@ -2343,6 +2378,10 @@ impl CaptureProbe {
             .map(|(_, forms)| *forms)
     }
     fn insert(&mut self, square: u8, forms: [Option<Move>; 2]) {
+        // At most seven squares between checker and king.
+        if !crate::assume::holds(crate::assume::Fact::InterpositionLine, self.len < 7) {
+            return;
+        }
         self.entries[self.len] = (square, forms);
         self.len += 1;
     }
@@ -2442,10 +2481,62 @@ pub fn sliding_check_line(pos: &Position, attacker: u8) -> Option<CheckLine> {
     if scan.checkers != 1 || scan.between == 0 {
         return None;
     }
-    Some(CheckLine {
+    let line = CheckLine {
         checker: scan.checker_squares.trailing_zeros() as u8,
         between: scan.between,
-    })
+    };
+    line_holds(pos, attacker, line).then_some(line)
+}
+
+/// The check of [`crate::assume::Fact::InterpositionLine`] on `line`, a check
+/// of `attacker`'s at `pos`: the checker is one of `attacker`'s sliders, on a
+/// line it slides along to the defender's king, two to eight squares away,
+/// and `line.between` is exactly the squares strictly between, all empty.
+pub(crate) fn line_holds(pos: &Position, attacker: u8, line: CheckLine) -> bool {
+    use crate::piece::{
+        color_of, file_of, is_promoted, ptype, rank_of, sq, EMPTY, PT_B, PT_L, PT_R,
+    };
+    let shape = || {
+        let king = usize::from(pos.king_square(opponent(attacker)));
+        let checker = usize::from(line.checker);
+        if king >= 81 || checker >= 81 {
+            return false;
+        }
+        let c = pos.board[checker];
+        if c == EMPTY || color_of(c) != attacker {
+            return false;
+        }
+        let df = file_of(checker) as i32 - file_of(king) as i32;
+        let dr = rank_of(checker) as i32 - rank_of(king) as i32;
+        let straight = df == 0 || dr == 0;
+        let diagonal = df.abs() == dr.abs();
+        // The lance slides towards the opponent's side: a black lance stands
+        // below (a larger rank than) the king it checks.
+        let forward = df == 0 && if attacker == BLACK { dr > 0 } else { dr < 0 };
+        let slides = match ptype(c) {
+            PT_R => straight,
+            PT_B => diagonal,
+            PT_L => !is_promoted(c) && forward,
+            _ => false,
+        };
+        let steps = df.abs().max(dr.abs());
+        if !slides || !(2..=8).contains(&steps) {
+            return false;
+        }
+        let mut between = 0u128;
+        for i in 1..steps {
+            let s = sq(
+                (file_of(king) as i32 + df.signum() * i) as usize,
+                (rank_of(king) as i32 + dr.signum() * i) as usize,
+            );
+            if pos.board[s] != EMPTY {
+                return false;
+            }
+            between |= 1u128 << s;
+        }
+        between == line.between
+    };
+    crate::assume::holds(crate::assume::Fact::InterpositionLine, shape())
 }
 
 /// Convenience wrapper for one-off searches.

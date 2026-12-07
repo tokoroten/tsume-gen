@@ -32,7 +32,10 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use tsume_solver::catalog_record::{self, Extras, RecordContext};
-use tsume_solver::cdfpn::{entry_disproof_kind, entry_probe, ClassicalProber};
+use tsume_solver::cdfpn::{
+    classical_disproof_kind, entry_disproof_kind, entry_probe, ClassicalProber, DisproofKind,
+    MateOutcome,
+};
 use tsume_solver::cpu::{cpu_seconds_since, process_cpu_seconds};
 use tsume_solver::dfpn::{ProbeEngine, ProbeOptions, Prober, Verdict};
 use tsume_solver::distill::{distill_record_judged, imported_record_from_sfen, DistillOptions};
@@ -57,11 +60,24 @@ use tsume_solver::stages::{
 
 fn main() {
     startup::configure();
+    // The oracle's engine processes end with the command, whatever the way
+    // (`std::process::exit` below skips destructors: shut down before it).
+    let oracles = tsume_solver::rule_b_oracle::ShutdownGuard;
     let result = run();
+    drop(oracles);
     startup::report();
     if let Err(error) = result {
         eprintln!("tsume-solver: {error:#}");
         std::process::exit(1);
+    }
+    // A fact the solver relies on failed (`tsume_solver::assume`): the
+    // questions open at the time answered Unknown; the run is no clean one.
+    let violations = tsume_solver::assume::violations();
+    if violations > 0 {
+        eprintln!(
+            "tsume-solver: {violations} checks of the facts the solver relies on failed (the questions open then answered Unknown)"
+        );
+        std::process::exit(3);
     }
 }
 
@@ -202,13 +218,18 @@ fn run() -> Result<()> {
                 negatives,
                 records,
                 Some(&budget_outs),
+                None,
                 move |record, solver| reduce_stage(record, &options, solver),
             )
         }
         Command::Solve {
             max_ply,
+            max_ply_from_record,
             node_budget,
             emit_main_line: _,
+            emit_certificates,
+            rule_b_unbounded_cache_in,
+            rule_b_unbounded_cache_out,
             record,
             parallel,
             position,
@@ -218,7 +239,7 @@ fn run() -> Result<()> {
             // went on 2026-10-27 (never used on `solve`; `solve-sfen` keeps it),
             // and with it `extra.uselessInterposition` on `solve`'s records.
             let options = SolveStageOptions {
-                max_ply,
+                max_ply: max_ply.unwrap_or(0),
                 node_budget,
                 rules: TsumeRules::puzzle(),
             };
@@ -227,8 +248,23 @@ fn run() -> Result<()> {
                 &[
                     ("--emit-record", record.emit_record.as_deref()),
                     ("--emit-unresolved", record.emit_unresolved.as_deref()),
+                    ("--emit-certificates", emit_certificates.as_deref()),
+                    (
+                        "--rule-b-unbounded-cache-out",
+                        rule_b_unbounded_cache_out.as_deref(),
+                    ),
                 ],
             )?;
+            if !rule_b_unbounded_cache_in.is_empty() {
+                let n = tsume_solver::rule_b_deep::load_unbounded_cache(&rule_b_unbounded_cache_in)
+                    .context("--rule-b-unbounded-cache-in")?;
+                eprintln!("tsume-solver: {n} unbounded answers read");
+            }
+            if let Some(path) = rule_b_unbounded_cache_out.as_deref() {
+                tsume_solver::rule_b_deep::open_unbounded_cache_out(path)
+                    .with_context(|| format!("--rule-b-unbounded-cache-out {path}"))?;
+            }
+            let certified = emit_certificates.is_some();
             let records = position
                 .tag_records(record.setup("solve", None, None, &[])?)
                 .map(|(path, ctx)| {
@@ -242,6 +278,15 @@ fn run() -> Result<()> {
                     (path, emit)
                 });
             let stage = move |record: &mut PipelineRecord, solver: &mut Solver| -> Result<()> {
+                let mut options = options;
+                if max_ply_from_record {
+                    options.max_ply = record.target_mate_ply.with_context(|| {
+                        format!(
+                            "--max-ply-from-record: {} has no targetMatePly",
+                            record.source_id
+                        )
+                    })?;
+                }
                 let report = solve_stage_reported(record, &options, solver)?;
                 if report.solved {
                     record
@@ -251,6 +296,45 @@ fn run() -> Result<()> {
                         "designatedMainLineLeftoverHand".to_string(),
                         json!(report.leftover_hand),
                     );
+                    // Rule B's longer alternatives (0.18.0), measurement.
+                    if let Some(checks) = report.rule_b_wrong_checks.as_ref() {
+                        record
+                            .extra
+                            .insert("ruleBWrongChecks".to_string(), checks.clone());
+                    }
+                    // Their unbounded certificates, with `--emit-certificates`.
+                    if certified && !report.rule_b_certificates.is_empty() {
+                        let hash = record.canonical_hash.clone();
+                        let source = record.source_id.clone();
+                        certificates_push(
+                            report
+                                .rule_b_certificates
+                                .iter()
+                                .map(|c| {
+                                    let mut line = json!({
+                                        "canonicalHash": hash,
+                                        "sourceId": source,
+                                    });
+                                    for (k, v) in c.as_object().into_iter().flatten() {
+                                        line[k] = v.clone();
+                                    }
+                                    line
+                                })
+                                .collect(),
+                        );
+                    }
+                    // The uchifuzume routes, with `--emit-uchifuzume`.
+                    if let Some(routes) = report.uchifuzume.as_ref() {
+                        record
+                            .extra
+                            .insert("uchifuzume".to_string(), routes.clone());
+                    }
+                    // The trees behind them, with `--rule-b-emit-proof-trees`.
+                    if let Some(trees) = report.rule_b_proof_trees.as_ref() {
+                        record
+                            .extra
+                            .insert("ruleBProofTrees".to_string(), trees.clone());
+                    }
                 }
                 Ok(())
             };
@@ -260,8 +344,25 @@ fn run() -> Result<()> {
                 None,
                 records,
                 None,
+                emit_certificates.as_deref(),
                 move |record, solver| stage(record, solver).map(|()| Vec::new()),
-            )
+            )?;
+            tsume_solver::rule_b_deep::finish_unbounded_cache()
+                .context("--rule-b-unbounded-cache-out")?;
+            if tsume_solver::rule_b_oracle::config().is_some() {
+                // Measurement: the engines' CPU (also in each record's cpuMs).
+                eprintln!(
+                    "tsume-solver: rule B oracle CPU {:.1} s",
+                    tsume_solver::rule_b_oracle::oracle_cpu_ms() as f64 / 1000.0
+                );
+                let cut = tsume_solver::rule_b_oracle::watchdogs();
+                if cut > 0 {
+                    eprintln!(
+                        "tsume-solver: RULE B ORACLE WATCHDOG fired on {cut} question(s) (unknown, see oracle.watchdog)"
+                    );
+                }
+            }
+            Ok(())
         }
         Command::ReduceAccepted {
             node_budget,
@@ -312,6 +413,7 @@ fn run() -> Result<()> {
                 None,
                 records,
                 Some(&budget_outs),
+                None,
                 move |record, solver| {
                     reduce_accepted_record(
                         record,
@@ -361,7 +463,7 @@ fn run() -> Result<()> {
             // went on 2026-10-27: never given).
             let negatives =
                 negatives.setup("distill", DistillOptions::default().search_node_budget);
-            let records = record.setup(
+            let records = cli::apply_rule_b_test_cap(record.setup(
                 "distill",
                 Some("distill"),
                 Some(catalog_record::rule_d_version(node_budget)),
@@ -370,7 +472,7 @@ fn run() -> Result<()> {
                     stats_out.as_deref(),
                     budget_outs.emit_budget_outs.as_deref(),
                 ],
-            )?;
+            )?);
             let probe = ProbeEngine::parse(&probe).expect("clap restricts --probe");
             // Both or neither: an origin id without a class states half of
             // `docs/legal-data.md` §3, which is not a provenance at all.
@@ -443,7 +545,7 @@ fn run() -> Result<()> {
                     ("--stats-out", stats_out.as_deref()),
                 ],
             )?;
-            let records = record.setup(
+            let records = cli::apply_rule_b_test_cap(record.setup(
                 "extend",
                 Some("extend"),
                 Some(catalog_record::rule_d_version(node_budget)),
@@ -451,7 +553,7 @@ fn run() -> Result<()> {
                     stats_out.as_deref(),
                     budget_outs.emit_budget_outs.as_deref(),
                 ],
-            )?;
+            )?);
             // Both or neither, as in `distill`: an origin id without a class states
             // half of `docs/legal-data.md` §3, which is not a provenance at all.
             let origin = match (origin, origin_class) {

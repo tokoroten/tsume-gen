@@ -188,6 +188,9 @@ impl MoveBuf {
                         *already_in_check.get_or_insert_with(|| pos.is_in_check(opponent(color)));
                     let undo = pos.make(m);
                     if pos.is_in_check(opponent(color)) {
+                        if !already {
+                            pawn_check_next_to_king(pos, color, m.to);
+                        }
                         legal = if already {
                             // The check need not be the pawn's: every legal
                             // answer counts, drops included (Codex review of
@@ -211,6 +214,10 @@ impl MoveBuf {
             }
         }
         self.buf.truncate(write);
+        crate::assume::holds(
+            crate::assume::Fact::MoveCount,
+            write - base <= crate::assume::MAX_MOVES,
+        );
         base..write
     }
 
@@ -335,6 +342,20 @@ impl MoveBuf {
         pos: &mut Position,
         enforce_pawn_drop_mate: bool,
     ) -> std::ops::Range<usize> {
+        let range = self.gen_checks_unchecked(pos, enforce_pawn_drop_mate);
+        crate::assume::holds(
+            crate::assume::Fact::MoveCount,
+            range.len() <= crate::assume::MAX_MOVES,
+        );
+        range
+    }
+
+    /// [`MoveBuf::gen_checks`] without the count's check.
+    fn gen_checks_unchecked(
+        &mut self,
+        pos: &mut Position,
+        enforce_pawn_drop_mate: bool,
+    ) -> std::ops::Range<usize> {
         let base = self.buf.len();
         let ctx = match CheckCtx::scan(pos) {
             Scan::NoKing => return base..base,
@@ -376,6 +397,10 @@ impl MoveBuf {
                     continue;
                 }
                 let m = Move::drop(t, to as u8);
+                if t == PT_P {
+                    // A pawn checks from the square in front of the king only.
+                    pawn_check_next_to_king(pos, color, to as u8);
+                }
                 if enforce_pawn_drop_mate && t == PT_P {
                     // The drop checks by construction; reject it when the
                     // opponent then has no legal move (`uchi-fuzume`).
@@ -888,6 +913,23 @@ pub fn checks_from_to(
     }
     buf.buf.truncate(base);
     forms
+}
+
+/// The check of [`crate::assume::Fact::PawnCheckAdjacent`]: `color`'s pawn
+/// dropped on `to` checks the opponent's king, so the king is on the square in
+/// front of it (the uchifuzume rule reads the board next to the king only).
+fn pawn_check_next_to_king(pos: &Position, color: u8, to: u8) -> bool {
+    let king = usize::from(pos.king_square(opponent(color)));
+    let to = usize::from(to);
+    let ahead = if color == BLACK {
+        rank_of(to).checked_sub(1)
+    } else {
+        Some(rank_of(to) + 1).filter(|&r| r < 9)
+    };
+    crate::assume::holds(
+        crate::assume::Fact::PawnCheckAdjacent,
+        king < 81 && ahead.is_some_and(|r| sq(file_of(to), r) == king),
+    )
 }
 
 fn has_unpromoted_pawn(pos: &Position, color: u8, file: usize) -> bool {

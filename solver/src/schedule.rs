@@ -294,6 +294,23 @@ where
                 if guard.input_done && guard.running == 0 {
                     break None;
                 }
+                // No record waits: help the split unbounded questions of the
+                // records still running (rule B, `--rule-b-unbounded-split`),
+                // then look again.
+                if crate::rule_b_deep::unbounded_pool_on() {
+                    if crate::cdfpn::unbounded::pool::has_work() {
+                        drop(guard);
+                        crate::cdfpn::unbounded::pool::help_one();
+                        guard = lock(state);
+                        continue;
+                    }
+                    guard = match progress.wait_timeout(guard, std::time::Duration::from_millis(2))
+                    {
+                        Ok((guard, _)) => guard,
+                        Err(poisoned) => poisoned.into_inner().0,
+                    };
+                    continue;
+                }
                 guard = match progress.wait(guard) {
                     Ok(guard) => guard,
                     Err(poisoned) => poisoned.into_inner(),

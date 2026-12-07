@@ -40,6 +40,9 @@
 //!    which rule B counts as one when the twins merge (`PIPELINE_VERSION`
 //!    0.17.0): that walk stops inconclusive (`promotion_twin`), since merging
 //!    reads the replies' main-line candidates, which only the exact gate has.
+//!    Likewise for drops of one rook, bishop or lance (`distant_drop`, 0.19.0)
+//!    and, in a mate in one, for mating moves that all use one piece
+//!    (`same_piece`, 0.19.0, owner 2026-12-02, [`crate::exact::same_piece_moves`]).
 //! 2. With exactly one proven move `A`, `A` is *the* unique correct move (every
 //!    proven move is correct, and a passing diagram has only one).  If the
 //!    defender then has exactly **one** legal reply, that reply is in `R`: it is
@@ -82,6 +85,7 @@
 use crate::dfpn::{ProbeOptions, Prober, Verdict};
 use crate::exact::{dfpn_useless_mode, TsumeRules};
 use crate::movegen::{gives_check, legal_moves_sorted};
+use crate::piece::{PT_B, PT_L, PT_R};
 use crate::position::{Move, Position};
 use crate::solver::UselessInterposition;
 use crate::strict_material;
@@ -135,6 +139,17 @@ pub enum Inconclusive {
     /// [`crate::exact::is_merged_promotion_twin`]), which reads the solution
     /// tree, so the exact gate decides.
     PromotionTwin,
+    /// Two or more checking moves were proven and they are all drops of one
+    /// rook, bishop or lance: rule B counts them as one correct move when they
+    /// are a distant drop that need not be limited (`PIPELINE_VERSION` 0.19.0,
+    /// [`crate::exact::distant_drop_merge`]), which reads the solution tree,
+    /// so the exact gate decides.
+    DistantDrop,
+    /// A mate in one whose two or more proven mating moves all use one piece
+    /// (`PIPELINE_VERSION` 0.19.0, owner decision 2026-12-02,
+    /// [`crate::exact::same_piece_moves`]): rule B counts them as one correct
+    /// move, so the exact gate decides.
+    SamePiece,
 }
 
 impl Inconclusive {
@@ -146,6 +161,8 @@ impl Inconclusive {
             Inconclusive::NoProvenMove => "no_proven_move",
             Inconclusive::Horizon => "horizon",
             Inconclusive::PromotionTwin => "promotion_twin",
+            Inconclusive::DistantDrop => "distant_drop",
+            Inconclusive::SamePiece => "same_piece",
         }
     }
 }
@@ -204,6 +221,16 @@ enum Scan {
     Two,
     /// Exactly two proven, a promotion twin; every other one disproven.
     Twin,
+    /// Two or more proven, all drops of one rook, bishop or lance; every other
+    /// one disproven.
+    Drops,
+    /// A mate in one: two or more checks of the root mate at once, all with
+    /// one piece ([`crate::exact::same_piece_moves`]); every other one
+    /// disproven at that bound.
+    SamePiece,
+    /// The root of a target above 1 mates at once with exactly one check: the
+    /// diagram is a mate in one, whose rule B this walk does not decide.
+    AtOnce,
     /// The budget ran out with the question open.
     Exhausted,
 }
@@ -281,6 +308,7 @@ pub fn rule_b_reject_with_first_cap(
             &mut probe.nodes,
             &mut probe.max_round,
             first_cap,
+            ply == 0,
         );
         let chosen = match scan {
             Scan::Two => {
@@ -299,6 +327,21 @@ pub fn rule_b_reject_with_first_cap(
                 } else {
                     RuleBOutcome::Inconclusive(Inconclusive::PromotionTwin)
                 };
+                return probe;
+            }
+            Scan::Drops => {
+                // Possibly a distant drop that need not be limited (0.19.0).
+                probe.outcome = RuleBOutcome::Inconclusive(Inconclusive::DistantDrop);
+                return probe;
+            }
+            Scan::AtOnce => {
+                // A mate in one at a larger target (step 3 of the docs).
+                probe.outcome = RuleBOutcome::Inconclusive(Inconclusive::Horizon);
+                return probe;
+            }
+            Scan::SamePiece => {
+                // A mate in one by one piece is one correct move (0.19.0).
+                probe.outcome = RuleBOutcome::Inconclusive(Inconclusive::SamePiece);
                 return probe;
             }
             Scan::Exhausted => {
@@ -354,9 +397,54 @@ fn scan_checks(
     spent: &mut u64,
     max_round: &mut u32,
     first_cap: u64,
+    root: bool,
 ) -> Scan {
     let mut open: Vec<Move> = checks.to_vec();
     let mut proven: Vec<Move> = Vec::new();
+    // Every proven move after the first was let in as one piece's mate in one
+    // (0.19.0): the scan ends `SamePiece`.
+    let mut all_one_piece = true;
+    // At the root of a target above 1, a check that mates at once makes the
+    // diagram a mate in one (the exact gate: `target_mate_ply_changed`), whose
+    // correct moves are exactly those checks: rule B reads them alone, so a
+    // mate in one by one piece is no reject here either (0.19.0; Codex review
+    // 2026-12-02).  One question at bound 0 per check settles it first.
+    if root && bound > 0 {
+        let mut ones: Vec<Move> = Vec::new();
+        for &m in checks {
+            let left = budget.saturating_sub(*spent);
+            if left == 0 {
+                return Scan::Exhausted;
+            }
+            let mut child = node.clone();
+            child.make(m);
+            let result = prober.prove(
+                &child,
+                &ProbeOptions::default()
+                    .max_ply(0)
+                    .node_budget(first_cap.min(left))
+                    .attacker(attacker)
+                    .strict_material(false)
+                    .useless(mode),
+            );
+            *spent += result.nodes;
+            match result.verdict {
+                Verdict::Proven => ones.push(m),
+                Verdict::Disproven => {}
+                // Not settled at bound 0: leave the question to the scan below.
+                Verdict::Unknown => {
+                    ones.clear();
+                    break;
+                }
+            }
+        }
+        match ones.as_slice() {
+            [] => {}
+            [_] => return Scan::AtOnce,
+            all if crate::exact::same_piece_moves(all.iter().copied()) => return Scan::SamePiece,
+            _ => return Scan::Two,
+        }
+    }
     let mut cap = first_cap;
     let mut round = 0u32;
     loop {
@@ -386,10 +474,30 @@ fn scan_checks(
             match result.verdict {
                 Verdict::Proven => {
                     // A second proven move is rule B's defect unless it is the
-                    // promotion twin of the first (which may merge).
+                    // promotion twin of the first (which may merge, 0.17.0),
+                    // or every proven move is a drop of one rook, bishop or
+                    // lance (a distant drop that may need no limiting, 0.19.0).
+                    let same_drop = |a: Move| {
+                        a.is_drop()
+                            && m.is_drop()
+                            && a.piece == m.piece
+                            && matches!(m.piece, PT_R | PT_B | PT_L)
+                    };
+                    // In a mate in one (bound 0 at the root) every move of one
+                    // piece counts as one (0.19.0, owner 2026-12-02).
+                    let one_piece = root
+                        && bound == 0
+                        && crate::exact::same_piece_moves(
+                            proven.iter().copied().chain(std::iter::once(m)),
+                        );
+                    if !proven.is_empty() && !one_piece {
+                        all_one_piece = false;
+                    }
                     match proven.as_slice() {
                         [] => {}
+                        _ if one_piece => {}
                         [first] if crate::exact::is_promotion_twin(*first, m) => {}
+                        all if all.iter().all(|&a| same_drop(a)) => {}
                         _ => return Scan::Two,
                     }
                     proven.push(m);
@@ -402,7 +510,9 @@ fn scan_checks(
             return match proven.as_slice() {
                 [] => Scan::None,
                 [m] => Scan::One(*m),
-                _ => Scan::Twin,
+                _ if root && all_one_piece => Scan::SamePiece,
+                [a, b] if crate::exact::is_promotion_twin(*a, *b) => Scan::Twin,
+                _ => Scan::Drops,
             };
         }
         if *spent >= budget {

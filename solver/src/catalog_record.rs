@@ -32,7 +32,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{json, Map, Value};
 
 use crate::exact::TsumeRules;
-use crate::jsonl::{InertPiece, PipelineRecord, SolverGraphJson, PIPELINE_VERSION};
+use crate::jsonl::{
+    DistantDropJson, InertPiece, PipelineRecord, SolverGraphJson, PIPELINE_VERSION,
+};
 use crate::record_clock::{Cost, SOLVER_BUILD};
 use crate::solver::Solver;
 use crate::stages::{solve_stage_reported, SolveStageOptions, SolveStageReport};
@@ -61,11 +63,13 @@ const NO_MATE: [&str; 4] = [
     "minimum_length_not_proven",
     "defense_coverage_incomplete",
 ];
-const SEARCH: [&str; 3] = [
+const SEARCH: [&str; 4] = [
     "incomplete_response_graph",
     "solver_budget_exhausted",
     // Rule G clause (e) out of budget (`PIPELINE_VERSION` 0.15.0).
     crate::inert::RULE_G_BUDGET_EXHAUSTED,
+    // Rule B's longer alternatives out of budget (`PIPELINE_VERSION` 0.18.0).
+    crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED,
 ];
 const RULE_A: [&str; 2] = ["attacker_king_present", "attacker_king_required"];
 const RULE_C: [&str; 1] = ["koma_amari"];
@@ -131,6 +135,19 @@ pub struct GateFacts {
     /// When the gate finished and what it took (`judgement.solvedAt`,
     /// `wallMs`, `cpuMs`).
     pub cost: Option<Cost>,
+    /// Rule B's longer alternatives (0.18.0,
+    /// [`SolveStageReport::rule_b_wrong_checks`]):
+    /// `judgement.rejudge.ruleBWrongChecks`, measurement.
+    pub rule_b_wrong_checks: Option<Value>,
+    /// With `--rule-b-emit-proof-trees`: `judgement.rejudge.ruleBProofTrees`.
+    pub rule_b_proof_trees: Option<Value>,
+    /// With `--emit-uchifuzume`: `judgement.rejudge.uchifuzume`.
+    pub uchifuzume: Option<Value>,
+    /// With `--emit-uchifuzume`: `judgement.uchifuzumeCpuMs` (a cost, part
+    /// of `cpuMs`).
+    pub uchifuzume_cpu_ms: Option<u64>,
+    /// The yozume list ([`crate::yozume_list`]): `defects.yozume.list`.
+    pub yozume_list: Option<Value>,
 }
 
 /// Records the facts of the gate solve that just ran on `record`.
@@ -149,7 +166,6 @@ pub fn capture(
         .and_then(|r| r.inert_pieces.clone())
         .unwrap_or_default();
     let solution = record.solution.as_deref();
-    let graph = solution.map(|solution| &solution.graph);
     let line = &report.main_line;
     record.gate = Some(Box::new(GateFacts {
         sfen: record.normalized_sfen.clone().unwrap_or_default(),
@@ -162,11 +178,17 @@ pub fn capture(
         inert_pieces,
         had_solution: solution.is_some(),
         nodes: solution.map(|solution| solution.stats.nodes),
-        yozume_profile: graph.and_then(|graph| yozume_profile(graph, line)),
-        yozume_detail: graph.and_then(|graph| yozume_detail(graph, line)),
+        yozume_profile: solution
+            .and_then(|s| yozume_profile_with(&s.graph, line, &s.distant_drops)),
+        yozume_detail: solution.and_then(|s| yozume_detail_with(&s.graph, line, &s.distant_drops)),
         reduced_from: None,
         view: None,
         cost: Some(cost),
+        rule_b_wrong_checks: report.rule_b_wrong_checks.clone(),
+        rule_b_proof_trees: report.rule_b_proof_trees.clone(),
+        uchifuzume: report.uchifuzume.clone(),
+        uchifuzume_cpu_ms: report.uchifuzume_cpu_ms,
+        yozume_list: report.yozume_list.clone(),
     }));
 }
 
@@ -259,16 +281,58 @@ fn is_merged_twin_node(graph: &SolverGraphJson, node: &crate::jsonl::GraphNodeJs
     }
 }
 
-fn is_yozume_node(graph: &SolverGraphJson, node: &crate::jsonl::GraphNodeJson) -> bool {
+/// Whether `node` is one of the gate's distant drops that need not be limited
+/// (`solution.distantDrops`, rule B 0.19.0): an attack node whose move number
+/// (`root distance - distance + 1`) and correct moves (sorted) are an entry's.
+fn is_distant_drop_node(
+    graph: &SolverGraphJson,
+    node: &crate::jsonl::GraphNodeJson,
+    drops: &[DistantDropJson],
+) -> bool {
+    if drops.is_empty() || node.side != "attack" {
+        return false;
+    }
+    let root = graph
+        .nodes
+        .get(&graph.root)
+        .and_then(|root| root.distance)
+        .unwrap_or(0);
+    let Some(distance) = node.distance else {
+        return false;
+    };
+    let ply = root.saturating_sub(distance) + 1;
+    let mut moves = correct(node);
+    moves.sort_unstable();
+    drops
+        .iter()
+        .any(|d| d.ply == ply && d.drops.iter().map(String::as_str).eq(moves.iter().copied()))
+}
+
+fn is_yozume_node(
+    graph: &SolverGraphJson,
+    node: &crate::jsonl::GraphNodeJson,
+    drops: &[DistantDropJson],
+) -> bool {
     node.side == "attack"
         && node.distance.unwrap_or(0) >= 3
         && correct(node).len() >= 2
         && !is_merged_twin_node(graph, node)
+        && !is_distant_drop_node(graph, node, drops)
 }
 
 /// `catalog_db.yozume_profile` (v1): along the main line, the attack nodes of
 /// distance 3 or more with two or more correct moves.  `None` without a line.
 pub fn yozume_profile(graph: &SolverGraphJson, line: &[String]) -> Option<Value> {
+    yozume_profile_with(graph, line, &[])
+}
+
+/// [`yozume_profile`], a distant drop that need not be limited (`drops`, the
+/// record's `solution.distantDrops`, rule B 0.19.0) not counted as yozume.
+pub fn yozume_profile_with(
+    graph: &SolverGraphJson,
+    line: &[String],
+    drops: &[DistantDropJson],
+) -> Option<Value> {
     if line.is_empty() {
         return None;
     }
@@ -276,7 +340,7 @@ pub fn yozume_profile(graph: &SolverGraphJson, line: &[String]) -> Option<Value>
     walk(graph, line, |ply, node, _| {
         if node.side == "attack" {
             let k = correct(node).len();
-            if is_yozume_node(graph, node) {
+            if is_yozume_node(graph, node, drops) {
                 count += 1;
                 first.get_or_insert(ply);
                 most = most.max(k);
@@ -286,7 +350,11 @@ pub fn yozume_profile(graph: &SolverGraphJson, line: &[String]) -> Option<Value>
             }
         }
     });
-    let anywhere = count > 0 || graph.nodes.values().any(|node| is_yozume_node(graph, node));
+    let anywhere = count > 0
+        || graph
+            .nodes
+            .values()
+            .any(|node| is_yozume_node(graph, node, drops));
     Some(json!({
         "count": count,
         "finalAlternatives": last,
@@ -308,11 +376,27 @@ pub fn yozume_profile(graph: &SolverGraphJson, line: &[String]) -> Option<Value>
 /// `"kind": "mergedTwin"`, and the graph's others are counted in
 /// `offMainLineMergedTwins`.
 pub fn yozume_detail(graph: &SolverGraphJson, line: &[String]) -> Option<Value> {
+    yozume_detail_with(graph, line, &[])
+}
+
+/// [`yozume_detail`] with the record's distant drops that need not be limited
+/// (`drops`, `solution.distantDrops`, rule B 0.19.0, 「遠打の非限定」): not
+/// yozume; the main line's ones are listed apart in `distantDrops`, each with
+/// `"kind": "distantDrop"`, the graph's others counted in
+/// `offMainLineDistantDrops`.  The two keys are written only when not empty,
+/// so a row without the flag keeps the v4 bytes (`adapters/common.py` does
+/// the same).
+pub fn yozume_detail_with(
+    graph: &SolverGraphJson,
+    line: &[String],
+    drops: &[DistantDropJson],
+) -> Option<Value> {
     if line.is_empty() {
         return None;
     }
     let mut on = Vec::new();
     let mut merged = Vec::new();
+    let mut distant = Vec::new();
     let mut seen = std::collections::HashSet::new();
     walk(graph, line, |ply, node, usi| {
         seen.insert(node.id.as_str());
@@ -322,6 +406,12 @@ pub fn yozume_detail(graph: &SolverGraphJson, line: &[String]) -> Option<Value> 
                 let alternatives: Vec<&str> = moves.into_iter().filter(|m| *m != usi).collect();
                 merged.push(json!({
                     "alternatives": alternatives, "kind": "mergedTwin", "move": usi, "ply": ply,
+                }));
+            } else if moves.len() >= 2 && is_distant_drop_node(graph, node, drops) {
+                let mut alternatives: Vec<&str> = moves.into_iter().filter(|m| *m != usi).collect();
+                alternatives.sort_unstable();
+                distant.push(json!({
+                    "alternatives": alternatives, "kind": "distantDrop", "move": usi, "ply": ply,
                 }));
             } else if moves.len() >= 2 && node.distance.unwrap_or(0) >= 3 {
                 let mut alternatives: Vec<&str> = moves.into_iter().filter(|m| *m != usi).collect();
@@ -334,21 +424,38 @@ pub fn yozume_detail(graph: &SolverGraphJson, line: &[String]) -> Option<Value> 
     let off = graph
         .nodes
         .iter()
-        .filter(|(id, node)| off_line(id) && is_yozume_node(graph, node))
+        .filter(|(id, node)| off_line(id) && is_yozume_node(graph, node, drops))
         .count();
     let off_merged = graph
         .nodes
         .iter()
         .filter(|(id, node)| off_line(id) && is_merged_twin_node(graph, node))
         .count();
-    Some(json!({
+    let off_distant = graph
+        .nodes
+        .iter()
+        .filter(|(id, node)| {
+            off_line(id)
+                && correct(node).len() >= 2
+                && !is_merged_twin_node(graph, node)
+                && is_distant_drop_node(graph, node, drops)
+        })
+        .count();
+    let mut out = json!({
         "mainLine": on,
         "mergedTwins": merged,
         "offMainLine": off,
         "offMainLineMergedTwins": off_merged,
         "scope": "graph",
         "v": YOZUME_DETAIL_VERSION,
-    }))
+    });
+    if !distant.is_empty() {
+        out["distantDrops"] = json!(distant);
+    }
+    if off_distant > 0 {
+        out["offMainLineDistantDrops"] = json!(off_distant);
+    }
+    Some(out)
 }
 
 /// `record.py` `status_of`.
@@ -367,6 +474,17 @@ pub fn status_of(reasons: &[String], proven: bool) -> &'static str {
         return "defect";
     }
     "sound"
+}
+
+/// `record.py` `rule_b_unjudged`: whether `reasons` leave rule B unjudged --
+/// its budget-out (`rule_b_budget_exhausted`) without a rule-B reason
+/// ([`RULE_B`], `record.py` `RULE_B`).  Then the record's `hasYozume` and
+/// `regionYozume` are null (unknown), not 0.
+pub fn rule_b_unjudged(reasons: &[String]) -> bool {
+    reasons
+        .iter()
+        .any(|r| r == crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED)
+        && !reasons.iter().any(|r| RULE_B.contains(&r.as_str()))
 }
 
 /// `record.py` `rule_f_verdict_of` over sorted reasons (rule D is not the gate's).
@@ -781,15 +899,25 @@ pub fn build(record: &PipelineRecord, ctx: &RecordContext, extras: &Extras) -> R
     let mut defects = Map::new();
     let (mut yozume, mut koma, mut inert) = (Value::Null, Value::Null, Value::Null);
     let mut has_yozume = None;
+    // Rule B's longer alternatives ran out of budget beside a definite defect
+    // and no rule-B reason: the status is that defect, but rule B itself is
+    // not judged, so `hasYozume` / `regionYozume` are null, not 0
+    // (`record.py` `rule_b_unjudged`, review 2026-11-27, item 3).
+    let rule_b_unjudged = rule_b_unjudged(&reasons);
     if matches!(status, "sound" | "defect" | "yozume") {
         let b = u8::from(has(&RULE_B));
-        has_yozume = Some(b);
+        has_yozume = (!rule_b_unjudged).then_some(b);
         let profile = if line_ok {
             facts.yozume_profile.clone()
         } else {
             None
         };
-        yozume = json!({ "hasYozume": b, "profile": profile });
+        yozume = json!({ "hasYozume": has_yozume, "profile": profile });
+        // The yozume list (`docs/catalog/YOZUME_LIST.md`, measurement): with
+        // the main line only, and only when the gate built one.
+        if let Some(list) = facts.yozume_list.as_ref().filter(|_| line_ok) {
+            yozume["list"] = list.clone();
+        }
         if has(&RULE_C) && facts.leftover_hand > 0 {
             koma = json!({ "leftoverHand": facts.leftover_hand });
         }
@@ -860,12 +988,12 @@ pub fn build(record: &PipelineRecord, ctx: &RecordContext, extras: &Extras) -> R
     } else {
         None
     };
-    let region = if status == "nomate" {
+    let region = if status == "nomate" || rule_b_unjudged {
         Value::Null
     } else {
         json!(u8::from(has(&RULE_B)))
     };
-    let rejudge = json!({
+    let mut rejudge = json!({
         "maxPly": ply,
         "pipelineVersion": PIPELINE_VERSION,
         "profile": detail,
@@ -874,6 +1002,17 @@ pub fn build(record: &PipelineRecord, ctx: &RecordContext, extras: &Extras) -> R
         "solveVersion": solve_version,
         "verdict": rule_f_verdict_of(&gate_reasons),
     });
+    // Rule B's longer alternatives (0.18.0): written only when the gate asked
+    // them, so a record without them keeps its bytes.
+    if let Some(checks) = facts.rule_b_wrong_checks.as_ref() {
+        rejudge["ruleBWrongChecks"] = checks.clone();
+    }
+    if let Some(trees) = facts.rule_b_proof_trees.as_ref() {
+        rejudge["ruleBProofTrees"] = trees.clone();
+    }
+    if let Some(routes) = facts.uchifuzume.as_ref() {
+        rejudge["uchifuzume"] = routes.clone();
+    }
     let (solved_at, wall_ms, cpu_ms) = judgement_cost(facts);
     let judgement = json!({
         "cpuMs": cpu_ms,
@@ -887,6 +1026,10 @@ pub fn build(record: &PipelineRecord, ctx: &RecordContext, extras: &Extras) -> R
         "status": status,
         "wallMs": wall_ms,
     });
+    let mut judgement = judgement;
+    if facts.uchifuzume.is_some() {
+        judgement["uchifuzumeCpuMs"] = json!(facts.uchifuzume_cpu_ms);
+    }
     let rules = rules_of(Some(&gate_reasons), has_yozume, &reduce_status);
     let provenance = serde_json::to_value(&record.provenance).map_err(|_| "provenanceJson")?;
     Ok(json!({

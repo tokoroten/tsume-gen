@@ -114,8 +114,11 @@ mod leaf;
 mod parallel;
 mod search;
 mod serial;
+pub mod unbounded;
 
 pub use self::diagnostics::trace_on;
+#[doc(hidden)]
+pub use self::horizon::set_repetitions_never_mate_for_tests;
 pub use self::horizon::DisproofKind;
 pub use self::parallel::PAR_TABLE_BITS;
 use self::{diagnostics::*, parallel::*};
@@ -336,6 +339,11 @@ pub struct CdfpnStats {
     /// (`nodes - helper_nodes` is this thread's own).
     pub published: u64,
     pub helper_nodes: u64,
+    /// With [`ClassicalProber::count_repetitions`] on (measurement): real
+    /// nodes expanded whose position (board, hands, side to move) is already
+    /// on the search's own path above them.  The bounded search never cuts
+    /// them (module docs of `crate::rule_b_deep`, item E2).
+    pub repetitions: u64,
 }
 
 /// Whether [`ClassicalProber::mid`] runs the leaf search (2026-10-26, on by
@@ -388,6 +396,11 @@ pub fn prober_threads() -> usize {
 /// same search (every verdict is exact, so a later question may reuse them)
 /// until [`ClassicalProber::reset`].
 pub struct ClassicalProber {
+    /// The uchifuzume rule (a mating pawn drop is illegal) in the attacker's
+    /// checks: `true` but on a prober of
+    /// [`ClassicalProber::with_pawn_drop_mate_legal`] (the uchifuzume routes,
+    /// `crate::uchifuzume`, never a verdict).
+    pawn_drop_mate_illegal: bool,
     buf: MoveBuf,
     futility: Futility,
     futile_buf: Vec<Option<u32>>,
@@ -448,6 +461,14 @@ pub struct ClassicalProber {
     /// runs: the tests that compare the two counts).
     #[cfg(test)]
     no_epsilon: bool,
+    /// Repetitions the last [`ClassicalProber::disproof_kind`] walk met.
+    walk_repetitions: u64,
+    /// Nodes the last disproof walk proved never mate on its path only.
+    walk_withheld: u64,
+    /// With `count_path`: the positions of the real nodes on the search's
+    /// path (measurement, [`CdfpnStats::repetitions`]).
+    path: Vec<u128>,
+    count_path: bool,
 }
 
 impl Default for ClassicalProber {
@@ -517,6 +538,11 @@ impl ClassicalProber {
             par_values: Vec::new(),
             #[cfg(test)]
             no_epsilon: false,
+            walk_repetitions: 0,
+            walk_withheld: 0,
+            path: Vec::new(),
+            count_path: false,
+            pawn_drop_mate_illegal: true,
         }
     }
 
@@ -525,6 +551,18 @@ impl ClassicalProber {
     /// over a transposition table of `2^table_bits` slots of 32 bytes and a
     /// fact table of half as many.  `threads <= 1` is [`ClassicalProber::new`].
     /// Verdicts are the one-thread prober's; node counts are every thread's.
+    /// A single-thread prober on its own tables whose attacker may mate by a
+    /// pawn drop (the uchifuzume rule off in the attacker's checks; the
+    /// defender's moves are unchanged).  It answers "would it mate if
+    /// uchifuzume were legal?" for the uchifuzume routes
+    /// ([`crate::uchifuzume`]) and never a verdict; rule F's futility is judged
+    /// as in the real game.
+    pub fn with_pawn_drop_mate_legal() -> Self {
+        let mut prober = Self::new();
+        prober.pawn_drop_mate_illegal = false;
+        prober
+    }
+
     pub fn with_threads(threads: usize, table_bits: u32) -> Self {
         let threads = threads.max(1);
         if threads == 1 {
@@ -593,7 +631,50 @@ impl ClassicalProber {
     }
 
     /// Starts a new search for `attacker`: every table emptied, counters zeroed.
+    /// Counts the search's repetitions on its own path
+    /// ([`CdfpnStats::repetitions`]); off by default.  Measurement only: the
+    /// search, its verdicts and its node counts are the same either way.
+    pub fn count_repetitions(&mut self, on: bool) {
+        self.count_path = on;
+        self.path.clear();
+    }
+
+    /// The repetitions the last [`ClassicalProber::disproof_kind`] walk met
+    /// (positions already on its path, taken as never mate on that path).
+    pub fn walk_repetitions(&self) -> u64 {
+        self.walk_repetitions
+    }
+
+    /// Nodes the last disproof walk proved never mate on its path only (their
+    /// proof used a position open above them), so did not remember
+    /// (measurement and tests).
+    pub fn walk_withheld(&self) -> u64 {
+        self.walk_withheld
+    }
+
+    /// [`Self::reset`] that keeps the interval table (the facts "mate within
+    /// `b`" and "no mate within `b`" of positions, which hold at every larger,
+    /// resp. smaller, bound for the same position and rules: Lean
+    /// `FinF.mateF_mono`, `noMateF_anti`) when `attacker` is the one the
+    /// facts are for.  One thread only (a parallel prober resets fully).
+    /// Measurement only (`TSUME_PROBER_SHARE_FACTS`, not for publication):
+    /// answers stay exact, but a question's nodes and whether its budget
+    /// suffices depend on the questions asked before it.
+    #[doc(hidden)]
+    pub fn reset_keeping_facts(&mut self, attacker: u8) {
+        if self.par.is_some() || attacker != self.attacker {
+            self.reset(attacker);
+            return;
+        }
+        let facts = std::mem::take(&mut self.intervals);
+        self.reset(attacker);
+        self.intervals = facts;
+    }
+
     pub fn reset(&mut self, attacker: u8) {
+        self.path.clear();
+        self.walk_repetitions = 0;
+        self.walk_withheld = 0;
         self.table.clear();
         self.intervals.clear();
         self.dominance.clear();
@@ -636,6 +717,23 @@ impl ClassicalProber {
     /// `bound` rule-F plies: `MATE`, `REFUTED`, or `UNKNOWN` when `budget` more
     /// expanded nodes did not settle it.  The tables carry over between calls.
     pub fn mate_within(&mut self, pos: &mut Position, bound: u32, budget: u64) -> Outcome {
+        let seen = crate::assume::violations();
+        let answer = self.mate_within_checked(pos, bound, budget);
+        self.after_question(seen, answer)
+    }
+
+    /// `answer`, or `Unknown` (and fresh tables) when a fact the search relies
+    /// on failed since `seen` (`crate::assume`).
+    fn after_question(&mut self, seen: u64, answer: Outcome) -> Outcome {
+        if crate::assume::violations() == seen {
+            return answer;
+        }
+        let attacker = self.attacker;
+        self.reset(attacker);
+        Outcome::Unknown
+    }
+
+    fn mate_within_checked(&mut self, pos: &mut Position, bound: u32, budget: u64) -> Outcome {
         self.budget = budget;
         self.aborted = false;
         let node = Node {
@@ -693,6 +791,18 @@ impl ClassicalProber {
     /// position and the bound alone.  Only a prober on its own tables (not
     /// [`ClassicalProber::with_threads`]).
     pub fn reply_holds(
+        &mut self,
+        pos: &mut Position,
+        bound: u32,
+        reply: Move,
+        budget: u64,
+    ) -> Outcome {
+        let seen = crate::assume::violations();
+        let answer = self.reply_holds_checked(pos, bound, reply, budget);
+        self.after_question(seen, answer)
+    }
+
+    fn reply_holds_checked(
         &mut self,
         pos: &mut Position,
         bound: u32,
@@ -859,6 +969,67 @@ pub fn entry_probe(
         }
     }
     settled(prober, Outcome::Mate, Some(max_ply))
+}
+
+/// One answer to "mate within `n` plies?" in four ways (solver 1.9.0), shared
+/// by every `probe` engine and by rule B's questions ([`crate::rule_b_deep`]):
+///
+/// 1. `Proven`: a mate within `n` (with its length when the engine measured it);
+/// 2. `Disproven(ChecksExhausted)`: no mate at any bound, a proof;
+/// 3. `Disproven(Horizon)`: no mate within `n`, and no bound-free refutation was
+///    found (some checking line reaches `n`; a deeper mate may exist).  A
+///    conservative mark: it never hides a deeper mate;
+/// 4. `Unknown`: out of budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MateOutcome {
+    Proven(Option<u32>),
+    Disproven(DisproofKind),
+    Unknown,
+}
+
+impl MateOutcome {
+    /// `PROVEN`, `DISPROVEN` or `UNKNOWN` (the `probe` rows' `verdict`).
+    pub fn verdict_str(self) -> &'static str {
+        match self {
+            MateOutcome::Proven(_) => "PROVEN",
+            MateOutcome::Disproven(_) => "DISPROVEN",
+            MateOutcome::Unknown => "UNKNOWN",
+        }
+    }
+    /// The `probe` rows' `disproofKind`: the kind of a `DISPROVEN`, else `None`.
+    pub fn disproof_kind(self) -> Option<DisproofKind> {
+        match self {
+            MateOutcome::Disproven(kind) => Some(kind),
+            _ => None,
+        }
+    }
+}
+
+/// The kind of a refutation another engine answered: `position` (attacker to
+/// move, normalised as the strict-material convention does) had no mate
+/// within `max_ply` under the keep reading of rule F (`probe --engine dfpn`
+/// and `exact-probe`).  The classical prober asks the same question on
+/// `budget` nodes and walks its tables ([`ClassicalProber::disproof_kind`]).
+///
+/// Sound for the keep reading: a mate under keep (every reply answered) is a
+/// mate under the classical reading too (F2 and the credit line only take
+/// replies away from the defender), so "never mate" under classical is "never
+/// mate" under keep.  When the classical question mates (classical mates in
+/// fewer rule-F plies) or runs out, the answer is the conservative `Horizon`.
+/// Measurement only: it changes no verdict, length or node count.
+pub fn classical_disproof_kind(
+    prober: &mut ClassicalProber,
+    position: &Position,
+    max_ply: u32,
+    budget: u64,
+) -> DisproofKind {
+    let root = crate::strict_material::normalize(position, position.side);
+    prober.reset(position.side);
+    let mut work = root.clone();
+    match prober.mate_within(&mut work, max_ply, budget) {
+        Outcome::Refuted => prober.disproof_kind(&root, max_ply),
+        _ => DisproofKind::Horizon,
+    }
 }
 
 /// The kind of the refutation [`entry_probe`] just answered (`probe --engine

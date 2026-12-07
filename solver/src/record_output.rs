@@ -549,3 +549,58 @@ pub(crate) fn with_profile(mut stats: Value) -> Value {
     }
     stats
 }
+
+/// Marks a worker's output line as a certificate line (`solve
+/// --emit-certificates`).
+pub(crate) const CERTIFICATE_MARK: char = '\u{4}';
+
+thread_local! {
+    /// The certificate lines of the record a worker is on.
+    static CERTIFICATES: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Queues the certificate lines of the record being solved on this thread.
+pub(crate) fn certificates_push(lines: Vec<Value>) {
+    CERTIFICATES.with(|cell| cell.borrow_mut().extend(lines));
+}
+
+/// The queued certificate lines of this thread, marked (and the queue emptied).
+pub(crate) fn certificates_take() -> Result<Vec<String>> {
+    CERTIFICATES
+        .with(|cell| std::mem::take(&mut *cell.borrow_mut()))
+        .iter()
+        .map(|line| {
+            Ok(format!(
+                "{CERTIFICATE_MARK}{}",
+                serde_json::to_string(line)?
+            ))
+        })
+        .collect()
+}
+
+/// The `--emit-certificates` file: the marked lines, in input order.
+pub(crate) struct CertificateSink {
+    pub(crate) out: BufWriter<std::fs::File>,
+}
+
+impl CertificateSink {
+    pub(crate) fn create(path: &str) -> Result<Self> {
+        Ok(Self {
+            out: create_side_file(path)?,
+        })
+    }
+
+    /// Writes a marked line and returns `true`; `false` for any other line.
+    pub(crate) fn route(&mut self, line: &str) -> Result<bool> {
+        let Some(rest) = line.strip_prefix(CERTIFICATE_MARK) else {
+            return Ok(false);
+        };
+        writeln!(self.out, "{rest}")?;
+        Ok(true)
+    }
+
+    pub(crate) fn finish(mut self) -> Result<()> {
+        self.out.flush()?;
+        Ok(())
+    }
+}

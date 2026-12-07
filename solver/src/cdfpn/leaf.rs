@@ -11,7 +11,7 @@ impl ClassicalProber {
     /// rule F) is preferred to an impure one; purity only feeds the dominance
     /// table, never a verdict.
     pub(super) fn leaf_attack1(&mut self, pos: &mut Position) -> (u32, u32, bool) {
-        let range = self.buf.gen_checks(pos, true);
+        let range = self.buf.gen_checks(pos, self.pawn_drop_mate_illegal);
         let mut checks = std::mem::take(&mut self.leaf_checks);
         checks.clear();
         checks.extend_from_slice(&self.buf.buf[range.clone()]);

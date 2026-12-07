@@ -893,10 +893,15 @@ pub(super) fn check_reduction_at(
     }
     let trace = crate::cdfpn::trace_on();
     let traced = trace.then(crate::clock::Instant::now);
+    // An acceptance test publishes no reasons: beside a definite rejection it
+    // does not ask rule B's longer alternatives, whose budget-out would only
+    // climb the ladder (`TsumeRules::skip_rule_b_deep_when_rejected`, review
+    // 2026-11-27, item 1).
+    let rules = options.rules.skipping_rule_b_deep_when_rejected(true);
     let fast = fast_validate(
         position,
         Some(target_mate_ply),
-        options.rules,
+        rules,
         options.max_ply,
         budget,
         CONSTRUCT_ON.load(Ordering::Relaxed),
@@ -967,7 +972,7 @@ pub(super) fn check_reduction_at(
         options.max_ply,
         budget,
         matches!(fast, Fast::Mate) || want_paths,
-        options.rules,
+        rules,
     );
     charge_spent(validation.result.stats.nodes + validation.extra_nodes + validation.shorter_nodes);
     let accepted_without_rule_g = validation

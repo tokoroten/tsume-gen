@@ -34,13 +34,47 @@ use super::*;
 /// 2026-10-10 (`docs/experiments/ply13/README.md` §12).  Its `pv` is empty, and
 /// a budget cut while climbing is `UNKNOWN` with no length.
 ///
-/// `cdfpn` rows also carry `disproofKind` (owner request 2026-11-16; null
+/// Every row also carries `disproofKind` (owner request 2026-11-16; null
 /// unless `DISPROVEN`): `"checksExhausted"` when the refutation holds at every
 /// bound (no deeper probe can find a mate), `"horizon"` otherwise (some
 /// checking line reached `--max-ply`; a deeper mate may exist).  It is a walk
-/// over the prober's tables after the search ([`entry_disproof_kind`]) and
-/// conservative: `checksExhausted` is a proof, `horizon` may also mean the walk
-/// found none.  The other fields are byte-identical to before.
+/// over the classical prober's tables after the search ([`entry_disproof_kind`];
+/// for `dfpn` and `exact-probe`, since solver 1.9.0, a classical question of
+/// its own on the same budget, [`classical_disproof_kind`], not counted in
+/// `nodes` or `cpuSeconds`) and conservative: `checksExhausted` is a proof,
+/// `horizon` may also mean the walk found none.  The four outcomes are
+/// [`MateOutcome`].  The other fields are byte-identical to before.
+///
+/// `unbounded-rulef` / `unbounded-dominance` / `unbounded-combined`
+/// (measurement, 2026-11-28; the combined prover rule F's counting with hand
+/// dominance and threshold switching, `NoMateProver::combined`) ask
+/// the unbounded no-mate prover ([`tsume_solver::cdfpn::unbounded`], one
+/// thread, `--node-budget` search nodes, `--max-ply` ignored) "never mate at
+/// any length?" of the position (an attack position, or a defence position
+/// in check; the attacker is the side not in check): `DISPROVEN` with
+/// `disproofKind: "checksExhausted"` for a certified never mate, `PROVEN`
+/// (no `matePly`: no length is measured) for a mate, else `UNKNOWN` with
+/// `budgetExhausted`.  The row adds `unbounded` (`mode`, `closedSet`,
+/// `certificateBytes`, `mateProofPlies`).  `cpuSeconds` includes the
+/// certificate's check.
+/// The unbounded probe engines.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unbounded {
+    RuleF,
+    Dominance,
+    Combined,
+}
+
+impl Unbounded {
+    fn as_str(self) -> &'static str {
+        match self {
+            Unbounded::RuleF => "ruleF",
+            Unbounded::Dominance => "plainDominance",
+            Unbounded::Combined => "ruleFDominance",
+        }
+    }
+}
+
 pub(crate) fn run_probe(
     engine: &str,
     max_ply: u32,
@@ -50,17 +84,25 @@ pub(crate) fn run_probe(
 ) -> Result<()> {
     let dfpn = engine == "dfpn";
     let cdfpn = engine == "cdfpn";
+    let unbounded = match engine {
+        "unbounded-rulef" => Some(Unbounded::RuleF),
+        "unbounded-dominance" => Some(Unbounded::Dominance),
+        "unbounded-combined" => Some(Unbounded::Combined),
+        _ => None,
+    };
+    // The memory bound's default follows the threads (before any solver).
+    tsume_solver::rule_b_deep::set_run_threads(resolve_threads(parallel));
     // `--engine cdfpn` builds its probers without `PositionParallel::solver`.
     if cdfpn {
         position.configure_prober();
     } else if position.prober_threads > 1 {
-        bail!("--prober-threads > 1 applies to --engine cdfpn and to solve (dfpn and exact-probe have no classical prober)");
+        bail!("--prober-threads > 1 applies to --engine cdfpn and to solve (dfpn, exact-probe and the unbounded engines have no classical prober)");
     }
     // `cdfpn` searches each position on `--prober-threads` threads (`T / P`
     // positions at a time, as `run_stage_multi_with`); `dfpn` and
     // `exact-probe` on one thread (`--prober-threads > 1` refused above).
     let workers = (resolve_threads(parallel) / position.threads_per_record()).max(1);
-    let schedule = Schedule::new(workers, 0);
+    let schedule = Schedule::new(workers, position.in_flight_rows);
     let started = Instant::now();
     let cpu_before = process_cpu_seconds();
     let stats = run_jsonl(
@@ -69,11 +111,13 @@ pub(crate) fn run_probe(
         // the one this mode uses.
         || {
             (
-                (!dfpn && !cdfpn).then(|| position.solver()),
+                (!dfpn && !cdfpn && unbounded.is_none()).then(|| position.solver()),
                 dfpn.then(Prober::new),
                 // `--prober-threads` applies here too (`T / P` positions at
                 // a time, each on `P` threads).
-                cdfpn.then(ClassicalProber::configured),
+                // `dfpn` and `exact-probe` read the kind of a refutation
+                // with a classical prober of their own (1.9.0).
+                Some(ClassicalProber::configured()),
             )
         },
         |state, job| {
@@ -86,23 +130,53 @@ pub(crate) fn run_probe(
             // `cpuSeconds` is the search's time only (the kind's walk after it
             // is not counted, so the field means what it meant before 1.6.0).
             let mut search_seconds: Option<f64> = None;
-            let (verdict, mate_ply, pv, nodes, exhausted) = if cdfpn {
+            let mut unbounded_row = None;
+            let (verdict, mate_ply, pv, nodes, exhausted) = if let Some(mode) = unbounded {
+                use tsume_solver::cdfpn::unbounded::{NoMate, NoMateProver};
+                let attacker = if position.is_in_check(position.side) {
+                    1 - position.side
+                } else {
+                    position.side
+                };
+                let mut prover = match mode {
+                    Unbounded::Dominance => NoMateProver::plain(attacker).with_hand_dominance(),
+                    Unbounded::RuleF => NoMateProver::new(attacker),
+                    Unbounded::Combined => NoMateProver::combined(attacker),
+                };
+                let answer = prover.prove(&position, node_budget);
+                let s = prover.stats();
+                unbounded_row = Some(json!({
+                    "mode": mode.as_str(),
+                    "closedSet": s.closed_set,
+                    "certificateBytes": s.certificate_bytes,
+                    "certificate": prover.certificate(),
+                    "mateProofPlies": (answer == NoMate::Mate && prover.certificate().is_some()).then_some(s.mate_proof_plies),
+                }));
+                let (verdict, exhausted) = match answer {
+                    NoMate::NeverMate => {
+                        disproof_kind = Some(DisproofKind::ChecksExhausted.as_str());
+                        (Verdict::Disproven, false)
+                    }
+                    NoMate::Mate => (Verdict::Proven, false),
+                    NoMate::Unknown => (Verdict::Unknown, true),
+                };
+                (verdict.as_str(), None, Vec::new(), s.nodes, exhausted)
+            } else if cdfpn {
                 let classical = classical.as_mut().expect("cdfpn worker");
                 let probe = entry_probe(classical, &position, max_ply, node_budget);
                 search_seconds = Some(at.elapsed().as_secs_f64());
-                if probe.outcome == Outcome::Refuted {
-                    // After the search, from its tables: no verdict, length
-                    // or node count changes.
-                    disproof_kind =
-                        Some(entry_disproof_kind(classical, &position, max_ply).as_str());
-                }
-                let verdict = match probe.outcome {
-                    Outcome::Mate => Verdict::Proven,
-                    Outcome::Refuted => Verdict::Disproven,
-                    Outcome::Unknown => Verdict::Unknown,
+                // After the search, from its tables: no verdict, length or
+                // node count changes.
+                let outcome = match probe.outcome {
+                    Outcome::Mate => MateOutcome::Proven(probe.mate_ply),
+                    Outcome::Refuted => {
+                        MateOutcome::Disproven(entry_disproof_kind(classical, &position, max_ply))
+                    }
+                    Outcome::Unknown => MateOutcome::Unknown,
                 };
+                disproof_kind = outcome.disproof_kind().map(DisproofKind::as_str);
                 (
-                    verdict.as_str(),
+                    outcome.verdict_str(),
                     probe.mate_ply,
                     Vec::new(),
                     probe.nodes,
@@ -175,9 +249,18 @@ pub(crate) fn run_probe(
                 "budgetExhausted": exhausted,
                 "cpuSeconds": search_seconds.unwrap_or_else(|| at.elapsed().as_secs_f64()),
             });
-            if cdfpn {
-                row["disproofKind"] = json!(disproof_kind);
+            if let Some(u) = unbounded_row {
+                row["unbounded"] = u;
             }
+            if !cdfpn && unbounded.is_none() && verdict == Verdict::Disproven.as_str() {
+                // 1.9.0: the same four outcomes for `dfpn` and `exact-probe`.
+                // `cpuSeconds` above is the search's alone.
+                let classical = classical.as_mut().expect("kind prober");
+                disproof_kind = Some(
+                    classical_disproof_kind(classical, &position, max_ply, node_budget).as_str(),
+                );
+            }
+            row["disproofKind"] = json!(disproof_kind);
             let line = serde_json::to_string(&row)?;
             Ok(vec![line])
         },

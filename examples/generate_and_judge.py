@@ -171,7 +171,8 @@ def judge(samples: list, args, solver: Path, first: int = 0) -> list:
         res["mainLine"] = rec.get("designatedMainLine")
         if reasons:
             res["verdict"] = "invalid" if rejection.get("stage") == "validate" else (
-                "unknown" if "solver_budget_exhausted" in reasons else "rejected")
+                "unknown" if any(r.endswith("_budget_exhausted") for r in reasons)
+                else "rejected")
         else:
             # rules A-C, F, G passed; rule D (reduce) not run yet, or skipped
             res["verdict"] = "mate"

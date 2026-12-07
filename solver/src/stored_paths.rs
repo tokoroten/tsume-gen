@@ -348,7 +348,18 @@ mod tests {
             true,
             TsumeRules::puzzle(),
         );
-        assert!(validation.accepted, "{sfen}: {:?}", validation.reasons);
+        // Passes, or only rule B's longer alternatives (0.18.0) refuse it: the
+        // main-line region these tests read is the same either way.
+        let longer_only = validation.reasons == ["yozume_in_main_line"]
+            && validation
+                .main_line
+                .as_ref()
+                .is_some_and(|line| line.yozume_nodes == 0);
+        assert!(
+            validation.accepted || longer_only,
+            "{sfen}: {:?}",
+            validation.reasons
+        );
         validation.result.graph.expect("graph")
     }
 

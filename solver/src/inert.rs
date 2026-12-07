@@ -18,6 +18,7 @@
 //! which piece it is.  The analysis is therefore a walk of the solution tree
 //! carrying one map from the current square to the root square.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use crate::canonical::piece_label;
@@ -26,6 +27,7 @@ use crate::jsonl::InertPiece;
 use crate::movegen::{checking_moves_sorted, legal_moves};
 use crate::piece::{color_of, file_of, opponent, ptype, rank_of, EMPTY, PT_K, TABLES};
 use crate::position::{Move, Position, NO_SQUARE};
+use crate::rule_b_deep::{deep_cap, effective_cap, first_mate};
 use crate::solver::{Graph, Outcome};
 
 /// Rule G's budget-out (clause e, `PIPELINE_VERSION` 0.15.0): a budget-dependent
@@ -35,6 +37,24 @@ pub const RULE_G_BUDGET_EXHAUSTED: &str = "rule_g_budget_exhausted";
 /// The node budget of each clause (e) question when the caller names none
 /// (`exactValidate`'s default node budget).  The gates pass their own.
 pub const DEFAULT_RULE_G_BUDGET: u64 = crate::exact::DEFAULT_NODE_BUDGET;
+
+thread_local! {
+    /// Clause (e)'s questions on the caller's budget instead of rule B's
+    /// ladder ([`set_clause_e_gate_budget`]).  Per thread: the browser's gate
+    /// runs on one thread.
+    static CLAUSE_E_GATE_BUDGET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Asks clause (e)'s questions once each on the gate's node budget (the
+/// `budget` of [`analyze_inert_pieces`]) instead of rule B's ladder
+/// ([`first_mate`]: 200,000 nodes, then 10M -> 50M).  The browser's gate
+/// (`tools/tsume-solver-wasm`) turns it on, so that rule G stays within the
+/// memory its budget was sized for; the bound is the same (the effective cap),
+/// and a budget-out is undecided either way (`rule_g_budget_exhausted`).  This
+/// thread's setting.
+pub fn set_clause_e_gate_budget(on: bool) {
+    CLAUSE_E_GATE_BUDGET.with(|cell| cell.set(on));
+}
 
 /// What rule G found on one proven mate graph.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -339,11 +359,16 @@ fn collect_attackers(position: &Position, target: usize, into: &mut HashSet<usiz
 /// graph searched at the proven mate length.
 ///
 /// A piece (a)-(d) leave inert is still active under clause (e) when it stands
-/// on a square that alone keeps out a check that would mate in time
-/// ([`Occupancy::activity`]).
+/// on a square that alone keeps out a check that would mate within the
+/// effective cap of rule B's longer alternatives ([`Occupancy::activity`];
+/// since `PIPELINE_VERSION` 0.18.0, owner 2026-11-27).
 ///
 /// `graph` must be a proven mate graph and `attacker` the attacking colour.
-/// `budget` is the node budget of each clause (d) and (e) question.
+/// `budget` is the node budget of each clause (d) question (and of each
+/// clause (e) question under [`set_clause_e_gate_budget`]; otherwise clause
+/// (e) asks on rule B's ladder, [`first_mate`]).  The gate's bound is taken to
+/// be the proven distance; a gate that searched wider passes its own bound to
+/// [`analyze_inert_pieces_at`].
 pub fn analyze_inert_pieces(graph: &Graph, attacker: u8, budget: u64) -> InertReport {
     analyze_inert_pieces_counted(graph, attacker, budget).0
 }
@@ -355,9 +380,29 @@ pub fn analyze_inert_pieces_counted(
     attacker: u8,
     budget: u64,
 ) -> (InertReport, u64) {
+    let max_ply = graph
+        .node(graph.root)
+        .and_then(|root| root.distance())
+        .unwrap_or(0);
+    analyze_inert_pieces_at(graph, attacker, budget, max_ply)
+}
+
+/// [`analyze_inert_pieces_counted`] for a gate searched at `max_ply`: clause
+/// (e)'s cap is rule B's effective cap, `max(deep_cap(), max_ply)` plies of the
+/// diagram ([`effective_cap`]; `--rule-b-deep-cap` and the test cap
+/// `TSUME_RULE_B_DEEP_CAP_FOR_TESTS` apply).  `graph` is still the tree of the
+/// proven mate length.
+pub fn analyze_inert_pieces_at(
+    graph: &Graph,
+    attacker: u8,
+    budget: u64,
+    max_ply: u32,
+) -> (InertReport, u64) {
     let Some(root) = graph.node(graph.root) else {
         return (InertReport::default(), 0);
     };
+    let root_distance = root.distance().unwrap_or(0);
+    let cap = effective_cap(deep_cap(), max_ply.max(root_distance));
     let root_position = root.position();
     let tracked: Vec<usize> = (0..81)
         .filter(|&square| {
@@ -390,6 +435,7 @@ pub fn analyze_inert_pieces_counted(
         nodes: 0,
         attacker,
         budget,
+        cap,
     };
 
     // Clause (d) (`PIPELINE_VERSION` 0.16.0): at every attack node N of T, of
@@ -469,7 +515,7 @@ pub fn analyze_inert_pieces_counted(
             if let Some(distance) = node.distance() {
                 nodes.push(AttackNode {
                     position: node.position(),
-                    distance,
+                    ply: root_distance.saturating_sub(distance),
                     legal: None,
                 });
             }
@@ -515,7 +561,9 @@ enum Activity {
 /// An attack node of T that clause (e) asks at.
 struct AttackNode {
     position: Position,
-    distance: u32,
+    /// The node's ply from the diagram, `matePly - distance` (rule B's
+    /// measure, `rule_b_deep`).
+    ply: u32,
     /// The USI keys of the node's legal moves, made on the first piece that
     /// asks here and kept for the others.
     legal: Option<HashSet<u64>>,
@@ -534,6 +582,8 @@ struct Occupancy {
     nodes: u64,
     attacker: u8,
     budget: u64,
+    /// Clause (e)'s cap, plies of the diagram (rule B's effective cap).
+    cap: u32,
 }
 
 impl Occupancy {
@@ -560,25 +610,34 @@ impl Occupancy {
 
     /// Rule G clause (e) for the piece on root square `square` that clauses
     /// (a)-(d) left inert, asked at every attack node of T (`nodes`, each with
-    /// its mate distance): active when some check that the presence of the
-    /// piece alone makes illegal mates within the distance of the node once the
-    /// piece is gone, inert when every such check is refuted, undecided when
-    /// none mates but one ran out of budget.
+    /// its ply from the diagram): active when some check that the presence of
+    /// the piece alone makes illegal mates, once the piece is gone, within the
+    /// cap (`self.cap`, rule B's effective cap) **of the diagram**, inert when
+    /// every such check is refuted within it, undecided when none mates but one
+    /// ran out of budget.  Until `PIPELINE_VERSION` 0.17.0 the bound was the
+    /// node's distance (a mate no longer than the node's own); since 0.18.0
+    /// (owner 2026-11-27) it is rule B 0.18.0's measure: at a node of ply `k`
+    /// the check (move `k + 1`) is asked "mate within `cap - (k + 1)`?".
     ///
     /// The piece is taken off and handed, unpromoted, to the defender (rule D's
     /// removal, the strict-tsume convention).  A check of that position whose
-    /// USI no legal move of the node has is a move the piece forbids; each is
-    /// asked "mate within distance - 1?" of a fresh classical df-pn prober on
-    /// `budget` nodes, so no answer depends on the order of the questions; an
-    /// identical question (the same position after the check, the same bound)
-    /// is asked once.  Mirrors `occupancyActivity` in
-    /// `tools/puzzle-pipeline/src/solve.ts`.
+    /// USI no legal move of the node has is a move the piece forbids.  The
+    /// questions are asked the way rule B asks its deep questions
+    /// ([`first_mate`], item E1: every question on 200,000 nodes, then the open
+    /// ones up the 10M -> 50M ladder, fresh tables each, on the gate's prober),
+    /// or, under [`set_clause_e_gate_budget`], once each on `budget` nodes of a
+    /// fresh prober.  An identical question (the same position after the
+    /// check, the same bound) is asked once across pieces.  The verdict does
+    /// not depend on the order of the questions.  Mirrors `occupancyActivity`
+    /// in `tools/puzzle-pipeline/src/solve.ts`.
     fn activity(&mut self, nodes: &mut [AttackNode], square: usize) -> Activity {
         let attacker = self.attacker;
         let defender = opponent(attacker);
-        let mut undecided = false;
+        let mut questions: Vec<(Position, u32)> = Vec::new();
+        let mut keys: Vec<(String, u32)> = Vec::new();
+        let mut asked: HashSet<(String, u32)> = HashSet::new();
         for node in nodes.iter_mut() {
-            let (position, distance) = (&node.position, node.distance);
+            let (position, ply) = (&node.position, node.ply);
             // The piece never moves on T, so it stands here at every node of T.
             if position.board[square] == EMPTY || position.side != attacker {
                 continue;
@@ -595,35 +654,73 @@ impl Occupancy {
             let legal = node
                 .legal
                 .get_or_insert_with(|| legal_moves(position).iter().map(Move::usi_key).collect());
-            let bound = distance.saturating_sub(1);
+            // The check is move `ply + 1` of the diagram; its mate must end
+            // within the cap.
+            let bound = self.cap.saturating_sub(ply + 1);
             for m in checking_moves_sorted(&without) {
                 if legal.contains(&m.usi_key()) {
                     continue;
                 }
-                let mut after = without.applied(m);
+                let after = without.applied(m);
                 let key = (crate::sfen::to_sfen(&after), bound);
-                let verdict = match self.memo.get(&key) {
-                    Some(&verdict) => verdict,
-                    None => {
-                        let prober = self.prober.get_or_insert_with(ClassicalProber::new);
-                        prober.reset(attacker);
-                        let verdict = prober.mate_within(&mut after, bound, self.budget);
-                        self.nodes += prober.stats().nodes;
-                        self.memo.insert(key, verdict);
-                        verdict
-                    }
-                };
-                match verdict {
-                    Outcome::Mate => return Activity::Active,
-                    Outcome::Unknown => undecided = true,
-                    Outcome::Refuted => {}
+                match self.memo.get(&key) {
+                    Some(Outcome::Mate) => return Activity::Active,
+                    Some(_) => continue,
+                    None => {}
+                }
+                if asked.insert(key.clone()) {
+                    questions.push((after, bound));
+                    keys.push(key);
                 }
             }
         }
-        if undecided {
-            Activity::Undecided
-        } else {
-            Activity::Inert
+        if questions.is_empty() {
+            return Activity::Inert;
+        }
+        if CLAUSE_E_GATE_BUDGET.with(Cell::get) {
+            let mut undecided = false;
+            for ((after, bound), key) in questions.iter().zip(keys) {
+                let prober = self.prober.get_or_insert_with(ClassicalProber::new);
+                prober.reset(attacker);
+                let mut work = after.clone();
+                let verdict = prober.mate_within(&mut work, *bound, self.budget);
+                self.nodes += prober.stats().nodes;
+                match verdict {
+                    Outcome::Mate => {
+                        self.memo.insert(key, verdict);
+                        return Activity::Active;
+                    }
+                    // A budget-out is no answer: not remembered.
+                    Outcome::Unknown => undecided = true,
+                    Outcome::Refuted => {
+                        self.memo.insert(key, verdict);
+                    }
+                }
+            }
+            return if undecided {
+                Activity::Undecided
+            } else {
+                Activity::Inert
+            };
+        }
+        let mut spent = 0u64;
+        let (mate, unresolved) = crate::reduce::with_gate_prober(|prober| {
+            first_mate(prober, attacker, &questions, &mut spent)
+        });
+        self.nodes += spent;
+        match (mate, unresolved) {
+            (Some(index), _) => {
+                self.memo.insert(keys[index].clone(), Outcome::Mate);
+                Activity::Active
+            }
+            (None, true) => Activity::Undecided,
+            (None, false) => {
+                // Every question refuted within its bound.
+                for key in keys {
+                    self.memo.insert(key, Outcome::Refuted);
+                }
+                Activity::Inert
+            }
         }
     }
 }

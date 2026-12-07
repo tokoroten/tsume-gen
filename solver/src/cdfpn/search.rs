@@ -121,6 +121,10 @@ impl ClassicalProber {
                     } else {
                         refuted_below = refuted_below.max(b + 1);
                     }
+                    crate::assume::holds(
+                        crate::assume::Fact::IntervalOrder,
+                        mate == u8::MAX || mate >= refuted_below,
+                    );
                     classes = classes.max(class);
                     (pack_fact_word(mate, refuted_below, pure_at), classes)
                 },
@@ -162,6 +166,10 @@ impl ClassicalProber {
         } else {
             entry.refuted_below = entry.refuted_below.max(b + 1);
         }
+        crate::assume::holds(
+            crate::assume::Fact::IntervalOrder,
+            entry.mate == u8::MAX || entry.mate >= entry.refuted_below,
+        );
         entry.work = entry
             .work
             .saturating_add(work.min(u64::from(u32::MAX)) as u32);
@@ -340,6 +348,19 @@ impl ClassicalProber {
         self.budget -= 1;
         self.stats.nodes += 1;
         let started = self.stats.nodes;
+        // Measurement (rule B's deep questions, item E2): a real node whose
+        // position is already on this search's path.  Never cut: the table
+        // keys a node by its position and bound, so a path-dependent "no
+        // mate" stored there would be the graph-history interaction (GHI)
+        // and could hide a mate reached by another path.
+        let tracked = self.count_path && real;
+        if tracked {
+            let hash = pos.hash();
+            if self.path.contains(&hash) {
+                self.stats.repetitions += 1;
+            }
+            self.path.push(hash);
+        }
         // On several threads: count this thread under the node (creating the
         // entry if need be, so the others see it from the start), and wake
         // the helpers once the main prober has done its share alone.
@@ -442,6 +463,9 @@ impl ClassicalProber {
                     self.par_leaves.push(key);
                 }
             }
+        }
+        if tracked {
+            self.path.pop();
         }
         result
     }
@@ -557,7 +581,7 @@ impl ClassicalProber {
                 if node.bound == 0 {
                     return Expanded::Terminal((INF, 0, false));
                 }
-                let range = self.buf.gen_checks(pos, true);
+                let range = self.buf.gen_checks(pos, self.pawn_drop_mate_illegal);
                 Move::sort_usi(&mut self.buf.buf[range.clone()]);
                 // A bishop's, rook's or pawn's promotion before its twin
                 // (solver 1.7.0): node counts only, never a verdict.
@@ -591,7 +615,12 @@ impl ClassicalProber {
                 Expanded::Children { impure: true }
             }
             Kind::Ecap => {
-                let line = sliding_check_line(pos, self.attacker).expect("a credit line");
+                // A credit line's node: its check line exists unless a fact
+                // failed (`crate::assume`; the question is then Unknown).
+                let Some(line) = sliding_check_line(pos, self.attacker) else {
+                    crate::assume::holds(crate::assume::Fact::InterpositionLine, false);
+                    return Expanded::Terminal((INF, 0, false));
+                };
                 let undo = pos.make(node.drop);
                 let forms = capture_forms_of(
                     &mut self.buf,
@@ -613,7 +642,12 @@ impl ClassicalProber {
                 }
             }
             Kind::Witness => {
-                let line = sliding_check_line(pos, self.attacker).expect("a credit line");
+                // A credit line's node: its check line exists unless a fact
+                // failed (`crate::assume`; the question is then Unknown).
+                let Some(line) = sliding_check_line(pos, self.attacker) else {
+                    crate::assume::holds(crate::assume::Fact::InterpositionLine, false);
+                    return Expanded::Terminal((INF, 0, false));
+                };
                 let range = self.buf.gen_legal(pos, true);
                 Move::sort_usi(&mut self.buf.buf[range.clone()]);
                 let mut moves = std::mem::take(&mut self.moves);

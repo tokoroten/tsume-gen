@@ -28,7 +28,7 @@ stderr); `examples/generate_and_judge.py` shows the record shape.
 Rules (the attacker is black and moves first):
 
 - **A** no attacker king on the board;
-- **B** no alternative mate (余詰) on the main line;
+- **B** no alternative mate (余詰) of any length on the main line, except at the final move;
 - **C** no attacker piece left in hand at the end (駒余り);
 - **D** no piece can be removed with the puzzle still sound (minimality);
 - **F** futile interpositions (無駄合) are not counted, by the classical convention;
@@ -45,19 +45,22 @@ also read bare SFEN lines; those need `--origin <dataset-id>` and
 `--origin-class <class>`.  When you share diagrams, keep their origins (see
 the README, "Where the data comes from").
 
-## Rule B in this version: longer alternative mates are not counted
+## Rule B: alternative mates of any length
 
-This is solver 1.8.0, which judges by the rules of pipeline 0.17.0 (the
-dataset's `rules_version` `strict-tsume-v7`), the rules the paper's numbers
-use.  Its rule B counts another check as an alternative solution only when it
-mates within the plies left on the main line.  The usual tsume convention also
-counts an alternative that mates in more plies as yozume, so a diagram this
-solver calls `sound` may still have such a longer alternative mate.  The
-dataset card of tokoroten-jp/generated-tsume-shogi describes the same issue
-(its "Known issue"): the rule is being corrected so that an alternative mate
-of any length counts, except at the final move, every sound row is being judged
-again, and the corrected verdicts come with the dataset's v6.  The corrected
-judge will be released here too.
+This solver judges by the rules of pipeline 0.19.0.  Rule B counts another
+check on the main line as yozume when it forces mate at any length, except at
+the final move, with three non-limitations that are not yozume: a promotion
+twin whose lines rejoin, a distant drop of the same piece on one line toward
+the king whose line rejoins the main line, and the mating moves of a mate in
+one that all use one piece.  A check is cleared only when the solver's
+unbounded search shows that it never mates; a check the budget leaves open
+makes the diagram `unknown` (`rule_b_budget_exhausted`).  (The no-mate and
+mate certificates of `--emit-certificates` are an experimental output, not
+part of the verdict.)  `--rule-b-bounded` clears a check refuted within
+`--rule-b-deep-cap` plies of the diagram (default 45) instead; it is faster,
+and not the rule.  The earlier releases here (solver 1.8.0, pipeline 0.17.0,
+the rules the paper's numbers and the dataset's v5 use) counted an alternative
+only when it mated within the plies left on the main line.
 
 ## Commands
 

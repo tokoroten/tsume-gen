@@ -5,10 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::inert::{analyze_inert_pieces_counted, InertReport, RULE_G_BUDGET_EXHAUSTED};
+use crate::inert::{analyze_inert_pieces_at, InertReport, RULE_G_BUDGET_EXHAUSTED};
 use crate::jsonl::InertPiece;
 use crate::movegen::legal_moves;
-use crate::piece::PT_K;
+use crate::piece::{file_of, rank_of, sq, BLACK, EMPTY, PT_B, PT_K, PT_L, PT_R};
 use crate::position::{Move, Position, Usi, NO_SQUARE};
 use crate::solver::{
     Graph, GraphMove, Node, Outcome, SolveOptions, SolveResult, Solver, UselessInterposition,
@@ -27,7 +27,7 @@ use crate::solver::{
 /// | rule | requirement | rejection reason |
 /// | --- | --- | --- |
 /// | A | the attacker's king is absent from the board | `attacker_king_present` |
-/// | B | the root and every attack node of `R` at distance 3 or more have exactly one correct move (the final move is exempt) | `first_move_not_unique` at the root, `yozume_in_main_line` deeper |
+/// | B | the root and every attack node of `R` at distance 3 or more have exactly one correct move (the final move is exempt; a merged promotion twin 0.17.0, a distant drop that need not be limited 0.19.0 and, in a mate in one, mating moves of one piece 0.19.0 count as one), and no other check of theirs mates at any length up to [`crate::rule_b_deep::RULE_B_DEEP_CAP`] (0.18.0) | `first_move_not_unique` at the root, `yozume_in_main_line` deeper and for a longer alternative (`rule_b_budget_exhausted` when that question ran out of budget) |
 /// | C | `Clean(root)`: the attacker mates with an empty hand against every main-line candidate reply | `koma_amari` |
 /// | G | every board piece takes part in the solution ([`crate::inert`]) | `inert_attacker_piece`, `inert_defender_piece` (`rule_g_budget_exhausted` when clause (e) ran out of budget) |
 ///
@@ -106,6 +106,40 @@ pub struct TsumeRules {
     /// length it records as `targetMatePly` has to be measured the way its
     /// acceptance test measures it.
     pub useless_interposition: Option<UselessInterposition>,
+    /// **Rust only**, the reducer's acceptance test (review 2026-11-27, item
+    /// 1): skip rule B's longer alternatives ([`crate::rule_b_deep`]) when the
+    /// candidate has already failed for a definite reason no step rule sets
+    /// aside ([`rule_b_deep_settled_by`]: the length, the first move, rule A).
+    /// Its verdict is then a rejection whatever rule B's deep answer, and a
+    /// budget-out of that answer would only make the reducer climb its ladder
+    /// and leave `reduction.minimality` `unverified`.  Rules C and G do not
+    /// count: the C/G repair rule accepts a step that fails only them
+    /// (`reduce::StepRule::Repair`), so rule B must still be judged there.
+    /// Off for every gate whose reasons are published (the publishing gate,
+    /// the reducer's entry check, `solve`): their records say whether rule B
+    /// holds.
+    pub skip_rule_b_deep_when_rejected: bool,
+}
+
+/// Whether `reasons` already reject a diagram for a reason that no reducer
+/// step rule sets aside, so rule B's deep answer cannot change the reducer's
+/// verdict ([`TsumeRules::skip_rule_b_deep_when_rejected`]): the mate gate's
+/// definite reasons (`target_mate_ply_changed`, `no_forced_mate_within_bound`,
+/// `defense_coverage_incomplete`), rule B at the root (`first_move_not_unique`;
+/// rule B is already broken, so its deep answer adds nothing) and rule A.
+/// Budget-dependent reasons, rules C and G do not settle it.
+pub fn rule_b_deep_settled_by<S: AsRef<str>>(reasons: &[S]) -> bool {
+    reasons.iter().any(|reason| {
+        matches!(
+            reason.as_ref(),
+            "target_mate_ply_changed"
+                | "no_forced_mate_within_bound"
+                | "defense_coverage_incomplete"
+                | "first_move_not_unique"
+                | "attacker_king_present"
+                | "attacker_king_required"
+        )
+    })
 }
 
 impl TsumeRules {
@@ -118,6 +152,7 @@ impl TsumeRules {
             allow_inert_pieces: false,
             allow_yozume: false,
             useless_interposition: None,
+            skip_rule_b_deep_when_rejected: false,
         }
     }
 
@@ -130,6 +165,7 @@ impl TsumeRules {
             allow_inert_pieces: false,
             allow_yozume: false,
             useless_interposition: None,
+            skip_rule_b_deep_when_rejected: false,
         }
     }
 
@@ -146,6 +182,7 @@ impl TsumeRules {
             // `mine` emits.  Distillation opts in with `allowing_yozume`.
             allow_yozume: false,
             useless_interposition: None,
+            skip_rule_b_deep_when_rejected: false,
         }
     }
 
@@ -181,6 +218,16 @@ impl TsumeRules {
         }
     }
 
+    /// Rule B's deep question skipped or asked beside a definite rejection
+    /// ([`TsumeRules::skip_rule_b_deep_when_rejected`], the reducer's
+    /// acceptance test only).
+    pub const fn skipping_rule_b_deep_when_rejected(self, skip: bool) -> Self {
+        Self {
+            skip_rule_b_deep_when_rejected: skip,
+            ..self
+        }
+    }
+
     /// Rule F policy overridden, or left to ride with the composition rules.
     pub const fn allowing_useless_interposition(self, mode: Option<UselessInterposition>) -> Self {
         Self {
@@ -211,6 +258,7 @@ impl TsumeRules {
                 Some(UselessInterposition::Classical) => 3,
             } << 4)
             | ((self.allow_yozume as u8) << 6)
+            | ((self.skip_rule_b_deep_when_rejected as u8) << 7)
     }
 }
 
@@ -307,6 +355,30 @@ pub struct MainLine {
     /// count as one for rule B's root test (`first_move_not_unique`); see
     /// [`ROOT_TWIN_MERGES`].
     pub root_merged_twin: bool,
+    /// Attack nodes of `R` of distance 3 or more -- the root included -- whose
+    /// correct moves are a **distant drop that need not be limited**
+    /// ([`distant_drop_merge`], rule B, `PIPELINE_VERSION` 0.19.0): one correct
+    /// move for rule B, the flag 「遠打の非限定」 (`solution.distantDrops`), by
+    /// ply, then the drops.  Still counted in [`MainLine::branching_nodes`]
+    /// and [`MainLine::max_correct`].
+    pub distant_drops: Vec<DistantDrop>,
+    /// The root itself is a distant drop that need not be limited, so its
+    /// correct moves count as one for rule B's root test.
+    pub root_distant_drop: bool,
+    /// A mate in one whose two or more mating moves all use one piece
+    /// ([`same_piece_moves`], rule B, `PIPELINE_VERSION` 0.19.0, owner decision
+    /// 2026-12-02): rule B's
+    /// root test counts them as one correct move.
+    pub root_same_piece: bool,
+}
+
+impl MainLine {
+    /// Rule B's root test counts the root's correct moves as one (a merged
+    /// promotion twin, a distant drop that need not be limited, or the mating
+    /// moves of a mate in one that all use one piece).
+    pub fn root_counts_as_one(&self) -> bool {
+        self.root_merged_twin || self.root_distant_drop || self.root_same_piece
+    }
 }
 
 /// Result of [`exact_validate`].
@@ -347,6 +419,12 @@ pub struct ExactValidation {
     /// budget-out log counts them (`reduce --emit-budget-outs`).  0 when it
     /// did not run.
     pub shorter_nodes: u64,
+    /// Rule B's longer alternatives (`PIPELINE_VERSION` 0.18.0,
+    /// [`crate::rule_b_deep`]): what the questions about the wrong checks of
+    /// `R` found.  `None` when they were not asked (no main line, rule B
+    /// skipped, or `R` already has two correct moves somewhere).  Its prober
+    /// nodes are in [`ExactValidation::extra_nodes`].
+    pub rule_b_deep: Option<crate::rule_b_deep::RuleBDeep>,
 }
 
 /// Default node budget of `exactValidate`.
@@ -388,6 +466,33 @@ pub fn exact_validate(
 /// the main line exactly on success and never on rejection.
 #[allow(clippy::too_many_arguments)]
 pub fn exact_validate_with_rules(
+    solver: &mut Solver,
+    position: &Position,
+    target_mate_ply: Option<u32>,
+    max_ply: u32,
+    node_budget: u64,
+    build_graph: bool,
+    rules: TsumeRules,
+) -> ExactValidation {
+    let seen = crate::assume::violations();
+    let validation = exact_validate_checked(
+        solver,
+        position,
+        target_mate_ply,
+        max_ply,
+        node_budget,
+        build_graph,
+        rules,
+    );
+    if crate::assume::violations() == seen {
+        return validation;
+    }
+    // A fact the gate relies on failed (`crate::assume`): a budget-out.
+    crate::reduce::budget_out_validation(position, max_ply, validation.result.stats.nodes)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn exact_validate_checked(
     solver: &mut Solver,
     position: &Position,
     target_mate_ply: Option<u32>,
@@ -464,6 +569,14 @@ pub fn exact_validate_with_rules(
     let mut extra_nodes = 0u64;
     let root_twin = ROOT_TWIN_MERGES
         && matches!(minimum_moves.as_slice(), [a, b] if is_promotion_twin(a.mv(), b.mv()));
+    // ... or its correct moves are drops of one piece type, which may be a
+    // distant drop that need not be limited (0.19.0, [`root_distant_drop`]).
+    let root_drops = minimum_moves.len() >= 2
+        && result.distance.is_some_and(|d| d >= 3)
+        && minimum_moves
+            .iter()
+            .all(|m| m.mv().is_drop() && m.mv().piece == minimum_moves[0].mv().piece);
+    let root_twin = root_twin || root_drops;
     let mut root_merged = false;
     if root_twin && !rule_b_skipped && !unknown {
         if result.graph.is_none() {
@@ -480,13 +593,23 @@ pub fn exact_validate_with_rules(
             extra = Some(solved);
         }
         root_merged = match (result.graph.as_ref(), extra.as_ref()) {
-            (Some(graph), _) => root_merged_twin(graph, result.attacker),
+            (Some(graph), _) => root_counts_as_one(graph, result.attacker),
             (None, Some(solved)) if solved.outcome == Outcome::Mate => solved
                 .graph
                 .as_ref()
-                .is_some_and(|graph| root_merged_twin(graph, solved.attacker)),
+                .is_some_and(|graph| root_counts_as_one(graph, solved.attacker)),
             _ => false,
         };
+    }
+    // ... or, in a mate in one, its mating moves all use one piece (0.19.0,
+    // owner 2026-12-02, [`same_piece_moves`]); the moves alone decide it.
+    if result.distance == Some(1)
+        && minimum_moves.len() >= 2
+        && !rule_b_skipped
+        && !unknown
+        && same_piece_moves(minimum_moves.iter().map(|m| m.mv()))
+    {
+        root_merged = true;
     }
     // Rule B at the root: one correct move, or a merged promotion twin (0.17.0).
     if !unique_first_move && !root_merged && !rule_b_skipped && !unknown {
@@ -538,6 +661,7 @@ pub fn exact_validate_with_rules(
     // is the order `tools/puzzle-pipeline/src/solve.ts` uses: `rejection.reasons` is
     // published metadata, so the sequence is part of the contract.
     let mut main_line = None;
+    let mut rule_b_deep = None;
     let mut inert_pieces: Vec<InertPiece> = Vec::new();
     // An UNKNOWN root is a budget-out and nothing else (2026-10-15): not even
     // rule A, which would otherwise read as a judged defect.
@@ -602,13 +726,13 @@ pub fn exact_validate_with_rules(
                         (InertReport::default(), 0)
                     } else {
                         match rule_g_extra.as_ref() {
-                            None => analyze_inert_pieces_counted(graph, attacker, node_budget),
+                            None => analyze_inert_pieces_at(graph, attacker, node_budget, max_ply),
                             Some(extra) => match extra.graph.as_ref() {
                                 Some(graph)
                                     if extra.outcome == Outcome::Mate
                                         && !extra.stats.budget_exhausted =>
                                 {
-                                    analyze_inert_pieces_counted(graph, attacker, node_budget)
+                                    analyze_inert_pieces_at(graph, attacker, node_budget, max_ply)
                                 }
                                 _ => (
                                     InertReport::all_undecided(&result.root_position, attacker),
@@ -625,6 +749,31 @@ pub fn exact_validate_with_rules(
                     // Rule B deeper than the root.
                     if line.yozume_nodes > 0 && !rule_b_skipped {
                         reasons.push("yozume_in_main_line".to_string());
+                    }
+                    // Rule B's longer alternatives (0.18.0): a wrong check of
+                    // R that mates at any length (within the cap).
+                    // The reducer's acceptance test skips it beside a
+                    // definite rejection (review 2026-11-27, item 1).
+                    let settled =
+                        rules.skip_rule_b_deep_when_rejected && rule_b_deep_settled_by(&reasons);
+                    if line.yozume_nodes == 0 && !rule_b_skipped && !settled {
+                        if let Some((graph, attacker)) = solution_tree {
+                            // The gate's nodes so far, for the browser's
+                            // pool (`rule_b_deep::set_node_pool`; off in the CLI).
+                            let spent = result.stats.nodes + extra_nodes;
+                            let deep = crate::rule_b_deep::check_after(
+                                graph,
+                                attacker,
+                                max_ply,
+                                &line.moves,
+                                spent,
+                            );
+                            extra_nodes += deep.nodes;
+                            if let Some(reason) = deep.reason() {
+                                reasons.push(reason.to_string());
+                            }
+                            rule_b_deep = Some(deep);
+                        }
                     }
                     // Rule C is `Clean(root)` over the main-line region: the
                     // attacker must be able to mate without spare material against
@@ -660,6 +809,19 @@ pub fn exact_validate_with_rules(
     let accepted = reasons.is_empty();
     let mut seen = HashSet::new();
     reasons.retain(|reason| seen.insert(reason.clone()));
+    // A merged root (the twin, 0.17.0; a distant drop or a mate in one by one
+    // piece, 0.19.0) shows the designated main line's first move, which reads
+    // rule C's `Clean` before the USI (Codex review 2026-12-08): one piece
+    // mating on two squares, the smaller USI capturing (a piece left in hand),
+    // displays the other.
+    let first_move = if root_merged {
+        main_line
+            .as_ref()
+            .and_then(|line| line.moves.first().copied())
+            .or(first_move)
+    } else {
+        first_move
+    };
     let attacker_branch_nodes = main_line.as_ref().map_or(0, |line| line.branching_nodes);
     let max_attacker_branching = main_line.as_ref().map_or(0, |line| line.max_correct);
     ExactValidation {
@@ -675,6 +837,7 @@ pub fn exact_validate_with_rules(
         max_attacker_branching,
         extra_nodes,
         shorter_nodes,
+        rule_b_deep,
     }
 }
 
@@ -927,6 +1090,250 @@ pub fn root_merged_twin(graph: &Graph, attacker: u8) -> bool {
     is_merged_promotion_twin(&mut facts, root)
 }
 
+/// One attack node of `R` whose correct moves are a **distant drop that need not
+/// be limited** (`遠打の非限定`, rule B, `PIPELINE_VERSION` 0.19.0, owner decision
+/// 2026-12-01; [`distant_drop_merge`]).  Rule B counts its correct moves as
+/// one, and the record lists it (`solution.distantDrops`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DistantDrop {
+    /// The attacker's move number at the node (the root's move is 1):
+    /// `root distance - node distance + 1`, the same on every path of `R`.
+    pub ply: u32,
+    /// The correct moves (drops), smallest USI first.
+    pub drops: Vec<Usi>,
+    /// The drop the displayed line takes from this node (rule 5: `Clean`
+    /// first, then [`main_line_key`]).
+    pub displayed: Usi,
+    /// For each other drop, in [`DistantDrop::drops`] order without the
+    /// displayed one: the plies after the drop at which its designated line
+    /// first stands on the displayed line's position of the same ply
+    /// (`equiv.mergesIn` of `docs/catalog/YOZUME_LIST.md`).  Information only:
+    /// any merge up to and including the mated position counts (the
+    /// clarification of 2026-12-01, `docs/rules.md` rule B).
+    pub merges_in: Vec<u32>,
+}
+
+/// Whether a drop of `piece` on `to` reaches the king on `king` along the
+/// piece's own line of attack for `attacker` -- a rook orthogonally, a bishop
+/// diagonally, a lance straight forward -- with every square strictly between
+/// them empty in `position`.  The direction from the king (`(file, rank)`
+/// signs) when it does.
+fn drop_line(
+    position: &Position,
+    attacker: u8,
+    piece: u8,
+    to: usize,
+    king: usize,
+) -> Option<(i32, i32)> {
+    let (kf, kr) = (file_of(king) as i32, rank_of(king) as i32);
+    let (tf, tr) = (file_of(to) as i32, rank_of(to) as i32);
+    let (df, dr) = (tf - kf, tr - kr);
+    let on_line = match piece {
+        PT_R => (df == 0) != (dr == 0),
+        PT_B => df != 0 && df.abs() == dr.abs(),
+        // Black's lance moves toward rank a (rank index 0), so it stands on a
+        // larger rank index than the king it attacks; White's the other way.
+        PT_L => df == 0 && if attacker == BLACK { dr > 0 } else { dr < 0 },
+        _ => false,
+    };
+    if !on_line {
+        return None;
+    }
+    let step = (df.signum(), dr.signum());
+    let (mut f, mut r) = (kf + step.0, kr + step.1);
+    while (f, r) != (tf, tr) {
+        if position.board[sq(f as usize, r as usize)] != EMPTY {
+            return None;
+        }
+        f += step.0;
+        r += step.1;
+    }
+    Some(step)
+}
+
+/// The keys ([`Position::hash`]: board, both hands, side to move) of the
+/// positions after each move of the designated line that starts with `first`
+/// from `start` (the position `first` is played in): `first`, then the
+/// displayed main line's walk (rule 5: inside `R`, the child whose `Clean` is
+/// the node's own, then [`main_line_key`]) to the mate, the mated position
+/// included.  `None` when the walk does not reach a mate.
+fn designated_line_keys<'g>(
+    facts: &mut SolutionFacts<'g>,
+    start: &Position,
+    first: &'g GraphMove,
+) -> Option<Vec<u128>> {
+    let graph = facts.graph;
+    let mut position = start.applied(first.mv());
+    let mut keys = vec![position.hash()];
+    let mut walked = HashSet::new();
+    let mut from = first;
+    loop {
+        let Some(current) = from.next() else {
+            // A move without a recorded child ends the line only as the mate.
+            return (from.outcome() == Outcome::Mate && from.distance() == Some(1)).then_some(keys);
+        };
+        if !walked.insert(current) {
+            return None;
+        }
+        let node = graph.node(current)?;
+        if is_mated_leaf(node) {
+            return Some(keys);
+        }
+        let want = facts.clean(current);
+        let edges = facts.region_moves(node);
+        let chosen = edges
+            .iter()
+            .copied()
+            .filter(|m| m.next().is_none_or(|n| facts.clean(n) == want))
+            .min_by_key(|m| main_line_key(m.usi()))?;
+        position = position.applied(chosen.mv());
+        keys.push(position.hash());
+        from = chosen;
+    }
+}
+
+/// Rule B's **distant drop that need not be limited** (`遠打の非限定`,
+/// `docs/rules.md` rule B, `PIPELINE_VERSION` 0.19.0, owner decision
+/// 2026-12-01, strict reading): the attack node `node` (of mate distance 3 or
+/// more; the caller checks) has two or more correct moves and
+///
+/// 1. every one is a drop of the same piece type, a rook, a bishop or a lance,
+///    onto a square of one line from the defender's king that is the piece's
+///    own line of attack (a rook orthogonal, a bishop diagonal, a lance
+///    straight forward), all on the same side of the king, with every square
+///    strictly between each drop and the king empty; and
+/// 2. for each drop the displayed line does not take, its designated line
+///    (the drop, then rule 5's walk) stands, at some ply, on the position the
+///    displayed line stands on at the same ply (a transposition: board, both
+///    hands and side to move identical), the mated position included (owner
+///    2026-12-01: no bound on how late).
+///
+/// A longer mate is not a correct move, so it never enters this test: such a
+/// drop stays yozume under 0.18.0's longer alternatives.  `None` when the node
+/// is not such a node.  Mirrors `distantDropMerge` in
+/// `tools/puzzle-pipeline/src/solve.ts`.
+pub fn distant_drop_merge<'g>(
+    facts: &mut SolutionFacts<'g>,
+    node: Node<'g>,
+    root_distance: u32,
+) -> Option<DistantDrop> {
+    if !node.attack() {
+        return None;
+    }
+    let correct = correct_moves(node);
+    if correct.len() < 2 {
+        return None;
+    }
+    let piece = correct[0].mv().piece;
+    if !correct
+        .iter()
+        .all(|m| m.mv().is_drop() && m.mv().piece == piece)
+    {
+        return None;
+    }
+    let position = node.position();
+    let attacker = facts.attacker;
+    let king = position.king_square(1 - attacker);
+    if king == NO_SQUARE {
+        return None;
+    }
+    let mut direction = None;
+    for m in &correct {
+        let step = drop_line(
+            &position,
+            attacker,
+            piece,
+            m.mv().to as usize,
+            king as usize,
+        )?;
+        if direction.is_some_and(|d| d != step) {
+            return None;
+        }
+        direction = Some(step);
+    }
+    // The displayed drop: rule 5 at this node.
+    let want = facts.clean(node.id());
+    let displayed = correct
+        .iter()
+        .copied()
+        .filter(|m| m.next().is_none_or(|n| facts.clean(n) == want))
+        .min_by_key(|m| main_line_key(m.usi()))?;
+    let shown = designated_line_keys(facts, &position, displayed)?;
+    let mut drops: Vec<&GraphMove> = correct.clone();
+    drops.sort_by_key(|m| m.usi());
+    let mut merges_in = Vec::new();
+    for m in &drops {
+        if std::ptr::eq(*m, displayed) {
+            continue;
+        }
+        let keys = designated_line_keys(facts, &position, m)?;
+        let at = keys.iter().zip(shown.iter()).position(|(a, b)| a == b)?;
+        merges_in.push(at as u32);
+    }
+    Some(DistantDrop {
+        ply: root_distance.saturating_sub(node.distance()?) + 1,
+        drops: drops.iter().map(|m| m.usi()).collect(),
+        displayed: displayed.usi(),
+        merges_in,
+    })
+}
+
+/// The root of `graph` as a [`distant_drop_merge`] node, which rule B's root
+/// test counts as one correct move (0.19.0), when it is one at distance 3 or
+/// more.
+pub fn root_distant_drop(graph: &Graph, attacker: u8) -> Option<DistantDrop> {
+    let root = graph.node(graph.root)?;
+    let distance = root.distance()?;
+    if distance < 3 {
+        return None;
+    }
+    let mut facts = SolutionFacts::new(graph, attacker);
+    distant_drop_merge(&mut facts, root, distance)
+}
+
+/// Whether the moves all use **one piece** (rule B's mate in one, `docs/rules.md`,
+/// `PIPELINE_VERSION` 0.19.0, owner decision 2026-12-02): every
+/// one a board move from the same square (any destination, promoting or not),
+/// or every one a drop of the same piece type (any square).  A drop and a board
+/// move are never the same piece, even of one type.  `false` for no moves.
+/// Mirrors `samePieceMoves` in `tools/puzzle-pipeline/src/solve.ts`.
+pub fn same_piece_moves(moves: impl IntoIterator<Item = Move>) -> bool {
+    let mut moves = moves.into_iter();
+    let Some(first) = moves.next() else {
+        return false;
+    };
+    moves.all(|m| {
+        if first.is_drop() {
+            m.is_drop() && m.piece == first.piece
+        } else {
+            !m.is_drop() && m.from == first.from
+        }
+    })
+}
+
+/// Whether the root of `graph` is a mate in one with two or more mating moves
+/// that all use one piece ([`same_piece_moves`], 0.19.0), which rule B's root
+/// test counts as one correct move.
+pub fn root_same_piece(graph: &Graph) -> bool {
+    let Some(root) = graph.node(graph.root) else {
+        return false;
+    };
+    let correct = correct_moves(root);
+    root.distance() == Some(1)
+        && correct.len() >= 2
+        && same_piece_moves(correct.iter().map(|m| m.mv()))
+}
+
+/// Whether rule B's root test counts the root's correct moves of `graph` as
+/// one: a merged promotion twin ([`root_merged_twin`], 0.17.0), a distant drop
+/// that need not be limited ([`root_distant_drop`], 0.19.0) or a mate in one
+/// by one piece ([`root_same_piece`], 0.19.0).
+pub fn root_counts_as_one(graph: &Graph, attacker: u8) -> bool {
+    root_merged_twin(graph, attacker)
+        || root_distant_drop(graph, attacker).is_some()
+        || root_same_piece(graph)
+}
+
 /// What the main-line analysis of a solved graph found (`docs/rules.md`,
 /// "Designated main line", owner decision 2026-09-19).
 ///
@@ -941,9 +1348,14 @@ pub fn designated_main_line(graph: &Graph, attacker: u8) -> MainLine {
         clean: facts.clean(graph.root),
         ..MainLine::default()
     };
-    if graph.node(graph.root).is_none() {
+    let Some(root_distance) = graph
+        .node(graph.root)
+        .map(|root| root.distance().unwrap_or(0))
+    else {
         return out;
-    }
+    };
+    // A mate in one by one piece (0.19.0, owner 2026-12-02).
+    out.root_same_piece = root_same_piece(graph);
 
     // 1. Counters over the region R (distinct nodes; transpositions count once).
     let mut seen: HashSet<u32> = HashSet::new();
@@ -961,15 +1373,26 @@ pub fn designated_main_line(graph: &Graph, attacker: u8) -> MainLine {
             if correct > 1 {
                 out.branching_nodes += 1;
                 let merged = is_merged_promotion_twin(&mut facts, node);
+                let deep = node.distance().is_some_and(|d| d >= 3);
                 if merged && (id != graph.root || ROOT_TWIN_MERGES) {
                     out.captured_promo_alt_nodes += 1;
                     if id == graph.root {
                         out.root_merged_twin = true;
                     }
-                } else if id != graph.root && node.distance().is_some_and(|d| d >= 3) {
+                } else if let Some(drop) = deep
+                    .then(|| distant_drop_merge(&mut facts, node, root_distance))
+                    .flatten()
+                {
+                    // A distant drop that need not be limited (0.19.0).
+                    if id == graph.root {
+                        out.root_distant_drop = true;
+                    }
+                    out.distant_drops.push(drop);
+                } else if id != graph.root && deep {
                     // Rule B below the root: the final move (distance 1) may
                     // have several mates; any other attack node of R may not,
-                    // unless its two are a merged promotion twin (0.17.0).
+                    // unless its two are a merged promotion twin (0.17.0) or
+                    // its drops a distant drop that need not be limited (0.19.0).
                     out.yozume_nodes += 1;
                 }
             }
@@ -981,6 +1404,9 @@ pub fn designated_main_line(graph: &Graph, attacker: u8) -> MainLine {
             }
         }
     }
+    // By ply, then the drops (two nodes of one ply may hold the same drops).
+    out.distant_drops
+        .sort_by(|a, b| (a.ply, &a.drops, &a.merges_in).cmp(&(b.ply, &b.drops, &b.merges_in)));
 
     // 2. The displayed line: inside R, at every node the child whose `Clean`
     //    equals the node's own, ties on [`main_line_key`] (the smallest USI,
@@ -1243,7 +1669,7 @@ pub fn validation_has_yozume(validation: &ExactValidation) -> Option<bool> {
         return None;
     }
     let line = validation.main_line.as_ref()?;
-    Some((!validation.unique_first_move && !line.root_merged_twin) || line.yozume_nodes > 0)
+    Some((!validation.unique_first_move && !line.root_counts_as_one()) || line.yozume_nodes > 0)
 }
 
 /// Measures [`validation_has_yozume`] for `position` (Rust only, P8-016): one
@@ -1288,7 +1714,7 @@ pub fn measure_main_line_yozume(
             rules,
         ) {
             let nodes = validation.result.stats.nodes + validation.extra_nodes;
-            return (validation_has_yozume(&validation), nodes);
+            return with_longer_alternatives(&validation, max_ply, nodes);
         }
     }
     // Counted with the gates' full-width searches (`tests/fast_budget_out.rs`).
@@ -1299,11 +1725,47 @@ pub fn measure_main_line_yozume(
         target_mate_ply,
         max_ply,
         node_budget,
-        false,
+        // The graph, for rule B's longer alternatives (the verdict is the
+        // same either way).
+        true,
         rules,
     );
     let nodes = validation.result.stats.nodes + validation.extra_nodes;
-    (validation_has_yozume(&validation), nodes)
+    with_longer_alternatives(&validation, max_ply, nodes)
+}
+
+/// [`validation_has_yozume`] with rule B's longer alternatives
+/// ([`crate::rule_b_deep`], `PIPELINE_VERSION` 0.18.0; review 2026-11-27,
+/// item 4): the measurement's rules open rule B's hatch, which skips them in
+/// the gate, so a main line free of yozume at its own distances is asked
+/// here, at the gate's bound `max_ply`, as the publishing gate asks it.  A
+/// longer alternative that mates: `Some(true)`; one left unresolved
+/// (`rule_b_budget_exhausted`), or no graph to ask on: `None` (fail safe:
+/// `parent_yozume_unknown`).  `nodes` plus the deep question's.
+fn with_longer_alternatives(
+    validation: &ExactValidation,
+    max_ply: u32,
+    nodes: u64,
+) -> (Option<bool>, u64) {
+    let verdict = validation_has_yozume(validation);
+    if verdict != Some(false) {
+        return (verdict, nodes);
+    }
+    let (Some(graph), Some(line)) = (
+        validation.result.graph.as_ref(),
+        validation.main_line.as_ref(),
+    ) else {
+        return (None, nodes);
+    };
+    let deep = crate::rule_b_deep::check(graph, validation.result.attacker, max_ply, &line.moves);
+    let nodes = nodes + deep.nodes;
+    if deep.yozume() {
+        (Some(true), nodes)
+    } else if deep.unresolved() {
+        (None, nodes)
+    } else {
+        (Some(false), nodes)
+    }
 }
 
 /// `true` when any node or edge of the graph is unresolved.

@@ -23,6 +23,41 @@ pub(crate) fn release_prober() {
     PROBER.with(|cell| *cell.borrow_mut() = ClassicalProber::configured());
 }
 
+/// Runs `f` on this thread's gate prober (a fresh configured one when it is
+/// in use further up the stack).  Every question on it starts afresh
+/// ([`reset_gate_prober`]), so nothing depends on what it answered before.
+/// Rule B's longer alternatives ([`crate::rule_b_deep`]) ask here, so a gate
+/// holds one prober's tables, not two.
+pub(crate) fn with_gate_prober<R>(f: impl FnOnce(&mut ClassicalProber) -> R) -> R {
+    PROBER.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut prober) => f(&mut prober),
+        Err(_) => f(&mut ClassicalProber::configured()),
+    })
+}
+
+/// [`fresh`] for the rule B questions: emptied for `attacker`, with the caps
+/// in force.
+pub(crate) fn reset_gate_prober(prober: &mut ClassicalProber, attacker: u8) {
+    if share_facts() {
+        prober.reset_keeping_facts(attacker);
+        let [table, intervals, dominance] = prober_caps();
+        prober.set_caps_for_tests(table, intervals, dominance);
+        return;
+    }
+    fresh(prober, attacker);
+}
+
+/// Measurement only (2026-11-29, the interval-table design): rule B's
+/// questions keep the gate prober's facts from the questions before them in
+/// the same gate (the prefilter's [`fresh`] starts each gate).  Records of
+/// such a run carry `+sf` in their solver id, which the catalogue's ingest
+/// refuses.
+#[doc(hidden)]
+pub fn share_facts() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TSUME_PROBER_SHARE_FACTS").is_some_and(|v| v == "1"))
+}
+
 /// CPU seconds the helper threads of this thread's prober consumed so far
 /// (`--prober-threads` > 1; `Some(0.0)` with one prober thread), or `None`
 /// where they cannot be read (macOS, or the prober is in use).  Measurement
@@ -102,6 +137,8 @@ pub(super) struct BuiltGate {
     pub(super) unique: bool,
     pub(super) first_move: Option<crate::position::Usi>,
     pub(super) main_line: Option<crate::exact::MainLine>,
+    /// Rule B's longer alternatives (0.18.0), when asked.
+    pub(super) rule_b_deep: Option<crate::rule_b_deep::RuleBDeep>,
 }
 
 /// The gate [`exact_validate_with_rules`] at `options.max_ply` with `rules`
@@ -155,11 +192,13 @@ pub(super) fn fast_validate(
         caps: prober_caps(),
         prober_threads: PROBER.with(|cell| cell.borrow().threads()),
         exact_fallback: exact_fallback_on(),
+        rule_b_deep_cap: crate::rule_b_deep::deep_cap(),
+        rule_b_strict: crate::rule_b_deep::strict(),
     };
     let hit = LAST_FAST.with(|cell| {
         cell.borrow()
             .as_ref()
-            .filter(|(stored, _, _)| *stored == key)
+            .filter(|(stored, fast, _)| key.answered_by(stored, fast))
             .map(|(_, fast, nodes)| (fast.clone(), *nodes))
     });
     if let Some((fast, nodes)) = hit {
@@ -196,6 +235,36 @@ pub(super) struct FastKey {
     /// The test-only [`set_exact_fallback`]: it decides whether a budget-out
     /// is answered `BudgetOut` or left to the exact gate.
     pub(super) exact_fallback: bool,
+    /// Rule B's cap ([`crate::rule_b_deep::deep_cap`], `--rule-b-deep-cap`).
+    pub(super) rule_b_deep_cap: u32,
+    /// Rule B's strict variant ([`crate::rule_b_deep::strict`]).
+    pub(super) rule_b_strict: bool,
+}
+
+impl FastKey {
+    /// Whether the stored answer `fast` to `stored` answers this question:
+    /// the same question, or one that differs only in
+    /// [`TsumeRules::skip_rule_b_deep_when_rejected`] when the answer has no
+    /// reason that settles rule B's deep question
+    /// ([`crate::exact::rule_b_deep_settled_by`]) -- then both ask it (or
+    /// neither can), and the answers and their nodes are the same.  So the
+    /// publishing gate right after the reducer's last check of a diagram still
+    /// takes the reducer's answer.
+    pub(super) fn answered_by(&self, stored: &FastKey, fast: &Fast) -> bool {
+        const SKIP: u8 = TsumeRules::off()
+            .skipping_rule_b_deep_when_rejected(true)
+            .key();
+        if stored == self {
+            return true;
+        }
+        let mut same = stored.clone();
+        same.rules = (same.rules & !SKIP) | (self.rules & SKIP);
+        same == *self
+            && match fast {
+                Fast::Decided { reasons, .. } => !crate::exact::rule_b_deep_settled_by(reasons),
+                _ => true,
+            }
+    }
 }
 
 thread_local! {
@@ -332,14 +401,16 @@ pub(super) fn fast_validate_uncached(
         .map(|root| correct_moves(root).iter().map(|m| m.usi()).collect())
         .unwrap_or_default();
     let unique = correct.len() == 1;
-    // Rule B at the root: one correct move, or a merged promotion twin
-    // (`PIPELINE_VERSION` 0.17.0, `exact::root_merged_twin`).
-    let root_merged = !unique && root_merged_twin(graph, attacker);
+    // Rule B at the root: one correct move, a merged promotion twin
+    // (`PIPELINE_VERSION` 0.17.0, `exact::root_merged_twin`) or a distant drop
+    // that need not be limited (0.19.0, `exact::root_distant_drop`).
+    let root_merged = !unique && root_counts_as_one(graph, attacker);
     if !unique && !rules.allow_yozume && !root_merged {
         reasons.push("first_move_not_unique");
     }
     let mut inert_pieces = Vec::new();
     let mut main_line = None;
+    let mut rule_b_deep = None;
     if rules.composition_rules {
         if king {
             reasons.push("attacker_king_present");
@@ -365,19 +436,36 @@ pub(super) fn fast_validate_uncached(
             match tight {
                 Some(tight) => {
                     let (inert, nodes) =
-                        analyze_inert_pieces_counted(&tight.graph, attacker, budget);
+                        analyze_inert_pieces_at(&tight.graph, attacker, budget, max_ply);
                     charge_spent(nodes);
                     inert
                 }
                 None => InertReport::all_undecided(&root, attacker),
             }
         } else {
-            let (inert, nodes) = analyze_inert_pieces_counted(graph, attacker, budget);
+            let (inert, nodes) = analyze_inert_pieces_at(graph, attacker, budget, max_ply);
             charge_spent(nodes);
             inert
         };
         if line.yozume_nodes > 0 && !rules.allow_yozume {
             reasons.push("yozume_in_main_line");
+        }
+        // Rule B's longer alternatives (`PIPELINE_VERSION` 0.18.0), as
+        // `exact_validate_with_rules` asks them, on the same prober.
+        // The reducer's acceptance test skips it beside a definite rejection
+        // (`TsumeRules::skip_rule_b_deep_when_rejected`, review 2026-11-27,
+        // item 1).
+        let settled =
+            rules.skip_rule_b_deep_when_rejected && crate::exact::rule_b_deep_settled_by(&reasons);
+        if line.yozume_nodes == 0 && !rules.allow_yozume && !settled {
+            let started = crate::clock::Instant::now();
+            let deep = crate::rule_b_deep::check(graph, attacker, max_ply, &line.moves);
+            charge_spent(deep.nodes);
+            charge_phase(1, started);
+            if let Some(reason) = deep.reason() {
+                reasons.push(reason);
+            }
+            rule_b_deep = Some(deep);
         }
         if !rules.allow_koma_amari && !line.clean {
             reasons.push("koma_amari");
@@ -404,16 +492,25 @@ pub(super) fn fast_validate_uncached(
             prefilter_nodes,
             transpositions: built.transpositions,
             unique,
-            // A merged root twin shows its promotion (0.17.0), else the smallest USI.
+            // A root whose correct moves count as one (a merged twin, 0.17.0;
+            // a distant drop or a mate in one by one piece, 0.19.0) shows the
+            // designated main line's first move, which reads rule C's `Clean`
+            // before the USI (Codex review 2026-12-08); else the smallest USI.
             first_move: if root_merged {
-                correct
-                    .iter()
-                    .copied()
-                    .min_by_key(|&usi| main_line_key(usi))
+                main_line
+                    .as_ref()
+                    .and_then(|line| line.moves.first().copied())
+                    .or_else(|| {
+                        correct
+                            .iter()
+                            .copied()
+                            .min_by_key(|&usi| main_line_key(usi))
+                    })
             } else {
                 correct.first().copied()
             },
             main_line,
+            rule_b_deep,
             graph: built.graph,
         })),
     }
@@ -537,6 +634,31 @@ pub fn constructed_gate(
     node_budget: u64,
     rules: TsumeRules,
 ) -> Option<ConstructedGate> {
+    let seen = crate::assume::violations();
+    let gate = constructed_gate_checked(position, target, max_ply, node_budget, rules);
+    if crate::assume::violations() == seen {
+        return gate;
+    }
+    // A fact the gate relies on failed (`crate::assume`), anywhere in it (the
+    // construction, rules B to G, the main line): a budget-out, and no memo
+    // or prober table kept from it.
+    LAST_FAST.with(|cell| *cell.borrow_mut() = None);
+    with_gate_prober(|prober| fresh(prober, position.side));
+    let nodes = gate.as_ref().map_or(0, |g| g.validation.result.stats.nodes);
+    Some(ConstructedGate {
+        validation: budget_out_validation(position, max_ply, nodes),
+        prefilter_nodes: None,
+        budget_out: true,
+    })
+}
+
+fn constructed_gate_checked(
+    position: &Position,
+    target: Option<u32>,
+    max_ply: u32,
+    node_budget: u64,
+    rules: TsumeRules,
+) -> Option<ConstructedGate> {
     let attacker = position.side;
     let (reasons, distance, inert_pieces, built) =
         match fast_validate(position, target, rules, max_ply, node_budget, true, true) {
@@ -556,6 +678,7 @@ pub fn constructed_gate(
             Fast::Mate | Fast::Unknown => return None,
         };
     let mut prefilter = None;
+    let mut rule_b_deep = None;
     let (result, unique, first_move, main_line) = match built {
         Some(built) => {
             let BuiltGate {
@@ -567,7 +690,9 @@ pub fn constructed_gate(
                 unique,
                 first_move,
                 main_line,
+                rule_b_deep: deep,
             } = *built;
+            rule_b_deep = deep;
             prefilter = Some(prefilter_nodes);
             let moves = graph
                 .node(graph.root)
@@ -624,6 +749,7 @@ pub fn constructed_gate(
         max_attacker_branching,
         extra_nodes: 0,
         shorter_nodes: 0,
+        rule_b_deep,
     };
     Some(ConstructedGate {
         validation,
@@ -640,7 +766,7 @@ pub fn constructed_gate(
 /// judged defect, so the `solve` stage writes it as a rejection of status
 /// `unknown` (`catalog_record::status_of`, `--emit-unresolved`) and keeps an
 /// earlier `solution` as on any failed re-solve.
-pub(super) fn budget_out_validation(
+pub(crate) fn budget_out_validation(
     position: &Position,
     max_ply: u32,
     nodes: u64,
@@ -673,5 +799,6 @@ pub(super) fn budget_out_validation(
         max_attacker_branching: 0,
         extra_nodes: 0,
         shorter_nodes: 0,
+        rule_b_deep: None,
     }
 }

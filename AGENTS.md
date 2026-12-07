@@ -127,17 +127,17 @@ Every position gets one verdict:
 
 | Verdict | Meaning |
 | --- | --- |
-| `sound` | A valid problem. It mates, it has no alternative solution (余詰), no attacker piece is left in hand, every piece takes part, and no piece can be removed. Known limit: an alternative that mates only in more plies than the rest of the main line is not counted (README, "Status"). |
+| `sound` | A valid problem. It mates, it has no alternative solution (余詰) of any length on the main line except at the final move (README, "Status", lists the non-limitations that are allowed), no attacker piece is left in hand, every piece takes part, and no piece can be removed. |
 | `reducible` | It mates, but a piece can be removed and the problem still works. The reason names the piece. |
 | `mate` | It passed the mate and rule checks, but the removable-piece check was skipped (`--skip-reduce`). Not a confirmed `sound` problem. |
 | `rejected` | It breaks a rule, or does not mate within the bound. The reasons say why. |
 | `invalid` | Not a legal tsume position. |
-| `unknown` | The solver ran out of its node budget before it could decide. For example, `rule_d_unverified` means it could not prove that no piece is removable. A larger `--node-budget` may decide it. |
+| `unknown` | The solver ran out of its node budget before it could decide. For example, `rule_d_unverified` means it could not prove that no piece is removable, and `rule_b_budget_exhausted` that it could not prove that another check never mates. A larger `--node-budget` may decide it. |
 | `undecodable` | The model's output could not be turned into a position. |
 
 Notes:
 - Some `rejected` positions are normal. The generator is not perfect, which is why every position is judged.
-- Times on one machine (CPU): under 1 s to load once the weights are cached, 3–8 s to generate 8 positions, and 8–19 s to judge them.
+- Times on one machine (CPU): under 1 s to load once the weights are cached, 3–8 s to generate 8 positions, and 8–19 s to judge them (judging measured with solver 1.8.0; this solver's stricter rule B is slower, more so for long mates).
 - **Reproducibility.** The same seed on the same kind of device gives the same output. Different devices (cpu, cuda, mps) give different positions for the same seed.
 - **Search bound.** The sample judges up to 13 plies by default (`--max-ply 13`), for speed. The paper's judge went to 15 plies; `--max-ply 15` sets the same bound. That matches the bound only: the paper's evaluation numbers also depend on the samples, conditions and decoding used there, so this sample does not reproduce them by itself. With 13, a position whose only mate takes 15 plies is reported as not mating.
 - **Decoding.** The defaults are the paper's decoding: `--rounds 24`, `--temperature 1.0`, `--top-p 0.95` (1.0 turns it off) and redo-check (a round that broke a hard rule is drawn again; `--no-redo-check` turns it off). `--plain` is short for `--top-p 1.0 --no-redo-check`. `--defenders` (`0`–`5` or `6+`) conditions on the defender's pieces on the board, king not counted.
@@ -153,7 +153,7 @@ python examples/generate_and_judge.py --ply 5 --count 200 --seed 7 --json > out.
 - The script works in batches of `--batch-size` (default 256): generate, judge, write and flush each batch, then the next. Memory follows the batch size, not `--count`, and a stopped run keeps its finished batches.
 - The output is deterministic for (weights, conditions, `--seed`, `--batch-size`, device type). Batch 0 uses `--seed`, later batches a seed derived from it, so a stopped run's rows are the first batches of the full run. Up to `--batch-size` diagrams, the output is the same as without batches.
 - For parallel jobs, give each its own `--seed` and output file.
-- Judging takes more than 90 % of the time; a GPU speeds up only generation. Measured (Ryzen 9 5950X, RTX 3070, `branch-rl-large`, `--threads 8`, batch 256): `--ply 5 --count 1024` generated in 56 s and judged in 628 s.
+- Judging takes more than 90 % of the time; a GPU speeds up only generation. Measured (Ryzen 9 5950X, RTX 3070, `branch-rl-large`, `--threads 8`, batch 256): `--ply 5 --count 1024` generated in 56 s and judged in 628 s (solver 1.8.0; this solver's rule B takes longer).
 - GPU memory grows with `--batch-size`: 1,397 MiB at 256 and 4,573 MiB at 1,024 (`branch-rl-large`, RTX 3070 8 GB). Lower `--batch-size` if CUDA runs out of memory.
 - Each `--json` row ends with `model`, `targetPly`, `seed` and `batchSize` (null with `--sfen`); keep them when sharing puzzles.
 - Use `--threads N` for the solver (the default is all logical cores) and a GPU for generation. Each solver thread has its own search tables, so memory grows with the threads: lower `--threads` if memory runs short (the verdicts do not depend on it).

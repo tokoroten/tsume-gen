@@ -74,12 +74,30 @@ pub(super) fn budget_out<S: AsRef<str>>(reasons: &[S]) -> bool {
                 | "incomplete_response_graph"
                 | "minimum_length_not_proven"
                 | crate::inert::RULE_G_BUDGET_EXHAUSTED
+                | crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED
         )
     })
 }
 
+/// `true` when `reasons` hold a budget-out a larger reducer budget may
+/// resolve: [`budget_out`]'s set without rule B's
+/// (`rule_b_budget_exhausted`).  Rule B's longer alternatives run on their
+/// own fixed ladder ([`crate::rule_b_deep::RULE_B_DEEP_BUDGETS`]), never on
+/// the reducer's budget, over the same graph (a fresh prober per test builds
+/// the same graph whenever it builds one), so a larger rung asks the same
+/// questions on the same budgets and runs out again (review 2026-11-27,
+/// item 2).  An answer whose only budget-out is rule B's is therefore final
+/// on the rung that gave it, and logged as a final budget-out.
+pub(super) fn climbs<S: AsRef<str>>(reasons: &[S]) -> bool {
+    reasons.iter().any(|reason| {
+        let reason = reason.as_ref();
+        reason != crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED && budget_out(&[reason])
+    })
+}
+
 /// Runs `test` on every budget of [`ladder`] until one answers without a
-/// budget-out (`reasons` reads them off an answer), counting the rung that
+/// budget-out (`reasons` reads them off an answer; [`climbs`]: one a larger
+/// budget may resolve), counting the rung that
 /// decided in [`LADDER_STATS`].  Without a ladder: `test(full, solver)`,
 /// nothing else.
 ///
@@ -112,12 +130,12 @@ pub(super) fn on_ladder<T>(
             Some(forced) => forced(),
             None => test(budget, solver),
         };
-        if last || !budget_out(reasons(&answer)) {
+        if last || !climbs(reasons(&answer)) {
             if index > 0 || !last {
                 LADDER_STATS[index.min(LADDER_RUNGS)].fetch_add(1, Ordering::Relaxed);
             }
             note_rung(budget);
-            if !(last && budget_out(reasons(&answer))) {
+            if !budget_out(reasons(&answer)) {
                 return answer;
             }
             // The final answer of the last rung ran out of budget: measured
@@ -669,5 +687,71 @@ impl Drop for Stage {
         if let Some(saved) = self.0.take() {
             STAGE.with(|info| *info.borrow_mut() = saved);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review 2026-11-27, item 2: rule B's deep question runs on its own fixed
+    /// budget, so an answer whose only budget-out is `rule_b_budget_exhausted`
+    /// is final on the rung that gave it (a larger reducer budget asks the
+    /// same questions on the same budgets); any other budget-out still climbs.
+    #[test]
+    fn rule_b_budget_out_alone_does_not_climb_the_ladder() {
+        assert!(!climbs(&[crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED]));
+        assert!(!climbs(&[
+            "koma_amari",
+            crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED
+        ]));
+        assert!(climbs(&[
+            crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED,
+            crate::inert::RULE_G_BUDGET_EXHAUSTED
+        ]));
+        assert!(climbs(&["solver_budget_exhausted"]));
+        assert!(!climbs(&["koma_amari"]));
+        // The ladder itself: 10, 100, then the full 1,000.  The ladder is
+        // process-wide and no other unit test of this crate sets it.
+        set_budget_ladder(&[10, 100]);
+        let position = crate::sfen::parse_sfen("4k4/9/9/9/9/9/9/9/P8 b 2r2b4g4s4n4l17p 1").unwrap();
+        let checked = || Checked {
+            kind: "check",
+            position: &position,
+            target: Some(1),
+            paths: false,
+        };
+        let mut solver = Solver::new();
+        let mut asked = |answer: Vec<String>| -> Vec<u64> {
+            let mut budgets = Vec::new();
+            let got = on_ladder(
+                1_000,
+                &mut solver,
+                |reasons: &Vec<String>| reasons.as_slice(),
+                None,
+                checked(),
+                |budget, _| {
+                    budgets.push(budget);
+                    answer.clone()
+                },
+            );
+            assert_eq!(got, answer);
+            budgets
+        };
+        let rule_b = vec![
+            "koma_amari".to_string(),
+            crate::rule_b_deep::RULE_B_BUDGET_EXHAUSTED.to_string(),
+        ];
+        let before = FINAL_BUDGET_OUTS.load(Ordering::Relaxed);
+        let rule_b_budgets = asked(rule_b);
+        // Counted as a final budget-out (the record's `unverified`), once.
+        let counted = FINAL_BUDGET_OUTS.load(Ordering::Relaxed) - before;
+        let rule_g_budgets = asked(vec![crate::inert::RULE_G_BUDGET_EXHAUSTED.to_string()]);
+        let decided = asked(vec!["koma_amari".to_string()]);
+        set_budget_ladder(&[]);
+        assert_eq!(rule_b_budgets, [10]);
+        assert!(counted >= 1);
+        assert_eq!(rule_g_budgets, [10, 100, 1_000]);
+        assert_eq!(decided, [10]);
     }
 }

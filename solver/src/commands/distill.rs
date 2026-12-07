@@ -34,6 +34,7 @@ pub(crate) fn run_distill(
             Some((files, _)) => Some(RecordSink::create(files)?),
             None => None,
         },
+        certificates: None,
     };
     let record_ctx = records.map(|(_, ctx)| ctx);
     let finalize = negatives.map(|(_, options)| options);

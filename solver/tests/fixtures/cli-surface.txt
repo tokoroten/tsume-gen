@@ -15,6 +15,41 @@ solve-sfen
   --stdin flag
   --table value default=exact
   --prober-threads value default=1
+  --rule-b-deep-cap value default=45
+  --rule-b-bounded flag
+  --rule-b-strict flag hidden
+  --rule-b-unbounded-budget value hidden
+  --rule-b-unbounded-split flag
+  --rule-b-unbounded-parallel flag
+  --rule-b-unbounded-split-share flag
+  --rule-b-unbounded-memory-gb value
+  --rule-b-unbounded-stage-cap value default=0
+  --rule-b-unbounded-pump flag
+  --rule-b-unbounded-lazy-drops value default=2
+  --rule-b-unbounded-lazy-promo value default=2
+  --no-rule-b-unbounded-lazy-promo flag
+  --no-rule-b-unbounded-lazy-ties flag
+  --rule-b-unbounded-lazy-fallback-depth value default=10
+  --rule-b-unbounded-lazy-fallback-pn value default=0
+  --rule-b-unbounded-first value default=only values=off|before|after|only
+  --rule-b-unbounded-rung-major flag
+  --rule-b-oracle value
+  --rule-b-oracle-id value
+  --rule-b-oracle-nodes value default=20000000
+  --rule-b-oracle-hash value default=256
+  --rule-b-oracle-rulef value default=0
+  --rule-b-oracle-audit value default=10
+  --rule-b-oracle-threads value default=1
+  --rule-b-oracle-cert-steps value
+  --rule-b-oracle-cert-nodes value
+  --rule-b-oracle-watchdog-secs value default=1800
+  --rule-b-enumerate flag
+  --rule-b-enumerate-oracle-nodes value default=1000000
+  --rule-b-enumerate-reproof-nodes value default=1000000
+  --rule-b-emit-proof-trees flag
+  --emit-uchifuzume flag
+  --rule-b-proof-tree-nodes value default=2000
+  --in-flight-rows value default=0
 validate
   --threads value default=<logical cores>
 reduce
@@ -40,10 +75,49 @@ reduce
   --threads value default=<logical cores>
   --table value default=exact
   --prober-threads value default=1
+  --rule-b-deep-cap value default=45
+  --rule-b-bounded flag
+  --rule-b-strict flag hidden
+  --rule-b-unbounded-budget value hidden
+  --rule-b-unbounded-split flag
+  --rule-b-unbounded-parallel flag
+  --rule-b-unbounded-split-share flag
+  --rule-b-unbounded-memory-gb value
+  --rule-b-unbounded-stage-cap value default=0
+  --rule-b-unbounded-pump flag
+  --rule-b-unbounded-lazy-drops value default=2
+  --rule-b-unbounded-lazy-promo value default=2
+  --no-rule-b-unbounded-lazy-promo flag
+  --no-rule-b-unbounded-lazy-ties flag
+  --rule-b-unbounded-lazy-fallback-depth value default=10
+  --rule-b-unbounded-lazy-fallback-pn value default=0
+  --rule-b-unbounded-first value default=only values=off|before|after|only
+  --rule-b-unbounded-rung-major flag
+  --rule-b-oracle value
+  --rule-b-oracle-id value
+  --rule-b-oracle-nodes value default=20000000
+  --rule-b-oracle-hash value default=256
+  --rule-b-oracle-rulef value default=0
+  --rule-b-oracle-audit value default=10
+  --rule-b-oracle-threads value default=1
+  --rule-b-oracle-cert-steps value
+  --rule-b-oracle-cert-nodes value
+  --rule-b-oracle-watchdog-secs value default=1800
+  --rule-b-enumerate flag
+  --rule-b-enumerate-oracle-nodes value default=1000000
+  --rule-b-enumerate-reproof-nodes value default=1000000
+  --rule-b-emit-proof-trees flag
+  --emit-uchifuzume flag
+  --rule-b-proof-tree-nodes value default=2000
+  --in-flight-rows value default=0
 solve
-  --max-ply value required
+  --max-ply value
+  --max-ply-from-record flag
   --node-budget value required
   --emit-main-line flag
+  --emit-certificates value
+  --rule-b-unbounded-cache-in value
+  --rule-b-unbounded-cache-out value
   --emit-record value
   --emit-unresolved value
   --record-solver-id value
@@ -54,13 +128,83 @@ solve
   --threads value default=<logical cores>
   --table value default=exact
   --prober-threads value default=1
+  --rule-b-deep-cap value default=45
+  --rule-b-bounded flag
+  --rule-b-strict flag hidden
+  --rule-b-unbounded-budget value hidden
+  --rule-b-unbounded-split flag
+  --rule-b-unbounded-parallel flag
+  --rule-b-unbounded-split-share flag
+  --rule-b-unbounded-memory-gb value
+  --rule-b-unbounded-stage-cap value default=0
+  --rule-b-unbounded-pump flag
+  --rule-b-unbounded-lazy-drops value default=2
+  --rule-b-unbounded-lazy-promo value default=2
+  --no-rule-b-unbounded-lazy-promo flag
+  --no-rule-b-unbounded-lazy-ties flag
+  --rule-b-unbounded-lazy-fallback-depth value default=10
+  --rule-b-unbounded-lazy-fallback-pn value default=0
+  --rule-b-unbounded-first value default=only values=off|before|after|only
+  --rule-b-unbounded-rung-major flag
+  --rule-b-oracle value
+  --rule-b-oracle-id value
+  --rule-b-oracle-nodes value default=20000000
+  --rule-b-oracle-hash value default=256
+  --rule-b-oracle-rulef value default=0
+  --rule-b-oracle-audit value default=10
+  --rule-b-oracle-threads value default=1
+  --rule-b-oracle-cert-steps value
+  --rule-b-oracle-cert-nodes value
+  --rule-b-oracle-watchdog-secs value default=1800
+  --rule-b-enumerate flag
+  --rule-b-enumerate-oracle-nodes value default=1000000
+  --rule-b-enumerate-reproof-nodes value default=1000000
+  --rule-b-emit-proof-trees flag
+  --emit-uchifuzume flag
+  --rule-b-proof-tree-nodes value default=2000
+  --in-flight-rows value default=0
 probe
-  --engine value values=dfpn|exact-probe|cdfpn required
+  --engine value values=dfpn|exact-probe|cdfpn|unbounded-rulef|unbounded-dominance|unbounded-combined required
   --max-ply value required
   --node-budget value required
   --threads value default=<logical cores>
   --table value default=exact
   --prober-threads value default=1
+  --rule-b-deep-cap value default=45
+  --rule-b-bounded flag
+  --rule-b-strict flag hidden
+  --rule-b-unbounded-budget value hidden
+  --rule-b-unbounded-split flag
+  --rule-b-unbounded-parallel flag
+  --rule-b-unbounded-split-share flag
+  --rule-b-unbounded-memory-gb value
+  --rule-b-unbounded-stage-cap value default=0
+  --rule-b-unbounded-pump flag
+  --rule-b-unbounded-lazy-drops value default=2
+  --rule-b-unbounded-lazy-promo value default=2
+  --no-rule-b-unbounded-lazy-promo flag
+  --no-rule-b-unbounded-lazy-ties flag
+  --rule-b-unbounded-lazy-fallback-depth value default=10
+  --rule-b-unbounded-lazy-fallback-pn value default=0
+  --rule-b-unbounded-first value default=only values=off|before|after|only
+  --rule-b-unbounded-rung-major flag
+  --rule-b-oracle value
+  --rule-b-oracle-id value
+  --rule-b-oracle-nodes value default=20000000
+  --rule-b-oracle-hash value default=256
+  --rule-b-oracle-rulef value default=0
+  --rule-b-oracle-audit value default=10
+  --rule-b-oracle-threads value default=1
+  --rule-b-oracle-cert-steps value
+  --rule-b-oracle-cert-nodes value
+  --rule-b-oracle-watchdog-secs value default=1800
+  --rule-b-enumerate flag
+  --rule-b-enumerate-oracle-nodes value default=1000000
+  --rule-b-enumerate-reproof-nodes value default=1000000
+  --rule-b-emit-proof-trees flag
+  --emit-uchifuzume flag
+  --rule-b-proof-tree-nodes value default=2000
+  --in-flight-rows value default=0
 reduce-accepted
   --node-budget value required
   --attempts value default=8
@@ -78,6 +222,41 @@ reduce-accepted
   --threads value default=<logical cores>
   --table value default=exact
   --prober-threads value default=1
+  --rule-b-deep-cap value default=45
+  --rule-b-bounded flag
+  --rule-b-strict flag hidden
+  --rule-b-unbounded-budget value hidden
+  --rule-b-unbounded-split flag
+  --rule-b-unbounded-parallel flag
+  --rule-b-unbounded-split-share flag
+  --rule-b-unbounded-memory-gb value
+  --rule-b-unbounded-stage-cap value default=0
+  --rule-b-unbounded-pump flag
+  --rule-b-unbounded-lazy-drops value default=2
+  --rule-b-unbounded-lazy-promo value default=2
+  --no-rule-b-unbounded-lazy-promo flag
+  --no-rule-b-unbounded-lazy-ties flag
+  --rule-b-unbounded-lazy-fallback-depth value default=10
+  --rule-b-unbounded-lazy-fallback-pn value default=0
+  --rule-b-unbounded-first value default=only values=off|before|after|only
+  --rule-b-unbounded-rung-major flag
+  --rule-b-oracle value
+  --rule-b-oracle-id value
+  --rule-b-oracle-nodes value default=20000000
+  --rule-b-oracle-hash value default=256
+  --rule-b-oracle-rulef value default=0
+  --rule-b-oracle-audit value default=10
+  --rule-b-oracle-threads value default=1
+  --rule-b-oracle-cert-steps value
+  --rule-b-oracle-cert-nodes value
+  --rule-b-oracle-watchdog-secs value default=1800
+  --rule-b-enumerate flag
+  --rule-b-enumerate-oracle-nodes value default=1000000
+  --rule-b-enumerate-reproof-nodes value default=1000000
+  --rule-b-emit-proof-trees flag
+  --emit-uchifuzume flag
+  --rule-b-proof-tree-nodes value default=2000
+  --in-flight-rows value default=0
 distill
   --seed value required
   --attempts value default=16

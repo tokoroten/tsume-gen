@@ -12,6 +12,7 @@ pub(crate) struct SideFiles {
     pub(crate) records: Option<RecordSink>,
     pub(crate) negatives: Option<NegativesSink>,
     pub(crate) budget_outs: Option<BudgetOutSink>,
+    pub(crate) certificates: Option<CertificateSink>,
 }
 
 impl SideFiles {
@@ -32,6 +33,11 @@ impl SideFiles {
                 return Ok(true);
             }
         }
+        if let Some(sink) = self.certificates.as_mut() {
+            if sink.route(line)? {
+                return Ok(true);
+            }
+        }
         Ok(false)
     }
 
@@ -43,6 +49,13 @@ impl SideFiles {
     /// Flushes `--emit-negatives` (and reports its counts), if any.
     pub(crate) fn finish_negatives(&mut self) -> Result<()> {
         self.negatives.take().map_or(Ok(()), NegativesSink::finish)
+    }
+
+    /// Flushes `--emit-certificates`, if any.
+    pub(crate) fn finish_certificates(&mut self) -> Result<()> {
+        self.certificates
+            .take()
+            .map_or(Ok(()), CertificateSink::finish)
     }
 
     /// Flushes `--emit-budget-outs`, if any.

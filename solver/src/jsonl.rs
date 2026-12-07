@@ -122,7 +122,20 @@ pub const GENERATOR_VERSION: &str = "constrained-random-v1";
 /// counts such nodes (「取られる成り駒の非限定」).  The displayed main line breaks
 /// ties on the USI without its `+`, the promotion first (`exact::main_line_key`),
 /// so a final move that mates promoted and unpromoted shows the promotion.
-pub const PIPELINE_VERSION: &str = "0.17.0";
+/// `0.18.0` (owner decision 2026-11-26) makes rule B follow the convention: at
+/// every attack node of the main-line region except the final move, a check
+/// other than the correct moves that mates **at any length** (up to
+/// `rule_b_deep::RULE_B_DEEP_CAP` plies from the node) is yozume
+/// (`yozume_in_main_line`); a question that runs out of budget is
+/// `rule_b_budget_exhausted` (`crate::rule_b_deep`).
+/// `0.19.0` (owner decision 2026-12-01) counts a **distant drop that need not
+/// be limited** as one correct move for rule B, at the root and deeper: two or
+/// more correct moves that are drops of one rook, bishop or lance on its own
+/// line of attack toward the king, with every other drop's designated line
+/// joining the displayed one by transposition before or at the mate
+/// (`exact::distant_drop_merge`); `solution.distantDrops` lists such nodes
+/// (「遠打の非限定」).
+pub const PIPELINE_VERSION: &str = "0.19.0";
 
 /// `true` for a `false` flag, so an unset boolean is omitted like an absent
 /// TypeScript optional.
@@ -556,6 +569,30 @@ pub struct DifficultyFeatures {
     pub transposition_count: u64,
 }
 
+/// One node of `solution.distantDrops` (`exact::DistantDrop`, rule B
+/// `0.19.0`): the attacker's move number, the drops (smallest USI first), the
+/// one the displayed line takes, and for each other drop the plies after the
+/// drop at which its designated line joins the displayed one (information).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistantDropJson {
+    pub ply: u32,
+    pub drops: Vec<String>,
+    pub displayed: String,
+    pub merges_in: Vec<u32>,
+}
+
+impl From<&crate::exact::DistantDrop> for DistantDropJson {
+    fn from(d: &crate::exact::DistantDrop) -> Self {
+        DistantDropJson {
+            ply: d.ply,
+            drops: d.drops.iter().map(|u| u.as_str().to_string()).collect(),
+            displayed: d.displayed.as_str().to_string(),
+            merges_in: d.merges_in.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Solution {
@@ -600,6 +637,14 @@ pub struct Solution {
     /// condition).
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub captured_promo_alt_nodes: u64,
+    /// Attack nodes of the main-line region, the root included, whose correct
+    /// moves are a **distant drop that need not be limited**
+    /// (`exact::MainLine::distant_drops`, rule B since `0.19.0`): the flag
+    /// 「遠打の非限定」, one entry per node by ply.  Written only when not
+    /// empty (the TypeScript `solveStage` adds the key in the same place on the
+    /// same condition).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub distant_drops: Vec<DistantDropJson>,
     pub graph: SolverGraphJson,
     pub stats: SolveStatsJson,
     pub defense_coverage_verified: bool,

@@ -105,12 +105,14 @@ On x86_64 the build targets x86-64-v3 (AVX2, BMI2; `solver/.cargo/config.toml`, 
 | --- | --- | --- |
 | `no_forced_mate_within_bound` | `rejected` | No forced mate within `--max-ply`. |
 | `defense_coverage_incomplete` | `rejected` | The search could not show a mate against every defence; it comes with `no_forced_mate_within_bound` and similar. |
-| `first_move_not_unique` | `rejected` | More than one first move mates in the minimum number of moves (rule B, at the first move; a first move that mates only in more plies is not counted, see [Status](#status)). |
-| `yozume_in_main_line` | `rejected` | Later on the main line an attacker move has an alternative that mates within the plies left (余詰, rule B). |
+| `first_move_not_unique` | `rejected` | More than one first move mates in the minimum number of moves, other than the non-limitations described under [Status](#status) (rule B, at the first move). |
+| `yozume_in_main_line` | `rejected` | An attacker move on the main line other than the final move, the first move included, has another check that forces mate at any length (余詰, rule B). |
 | `koma_amari` | `rejected` | An attacker piece is left in hand at the end (駒余り, rule C). |
 | `inert_attacker_piece`, `inert_defender_piece` | `rejected` | A piece on the board takes no part (rule G). |
 | `rule_d_removable:<side><piece>@<square>` | `reducible` | A piece can be removed and the problem still works (rule D), e.g. `rule_d_removable:b+P@3g` (black's promoted pawn on 3g). Several are separated by commas. |
 | `solver_budget_exhausted`, `incomplete_response_graph`, `minimum_length_not_proven` | `unknown` | The search ran out of `--node-budget` before it could decide. |
+| `rule_b_budget_exhausted` | `unknown` | Rule B could not prove within its budget that some other check never mates. |
+| `rule_g_budget_exhausted` | `unknown` | Rule G's check of a piece ran out of budget. |
 | `rule_d_unverified` | `unknown` | The removal check ran out of budget: no removable piece was found, but that is not proven. |
 | `material`, `nifu`, `dead_piece`, `defender_king`, `defender_already_checked` | `invalid` | Not a legal tsume position: more pieces of a type than a set has, two unpromoted pawns on a file, a piece that can never move, not exactly one defender king, the defender already in check. |
 
@@ -133,7 +135,7 @@ Each `--json` row ends with where it came from: `model` (the name in the weights
 - `--batch-size` (default 256): see the next section.
 - Generation is deterministic for a seed on one device type; different devices give different diagrams for the same seed.
 
-On a CPU, `branch-rl-large` with `--ply 3 --count 8` takes under 1 s to load (once downloaded), 7–8 s to generate and 14–19 s to judge, with a peak memory of 0.6–1.3 GB including the solver (times measured on one Windows PC, memory on Windows and macOS). The first run downloads 343 MB of weights (cached, see "Weights" above). On a GPU (`--device cuda`, with a CUDA build of PyTorch) we have not measured the memory; expect 1–2 GB. `--model sft-small` (about 30 MB) also works and is faster.
+On a CPU, `branch-rl-large` with `--ply 3 --count 8` takes under 1 s to load (once downloaded), 7–8 s to generate and 14–19 s to judge, with a peak memory of 0.6–1.3 GB including the solver (times measured on one Windows PC with solver 1.8.0, memory on Windows and macOS; this solver's stricter rule B judges more slowly, more so for long mates). The first run downloads 343 MB of weights (cached, see "Weights" above). On a GPU (`--device cuda`, with a CUDA build of PyTorch) we have not measured the memory; expect 1–2 GB. `--model sft-small` (about 30 MB) also works and is faster.
 
 ### Generating many puzzles
 
@@ -147,7 +149,7 @@ Use `--json` and redirect stdout to a file; each line is one diagram with its ve
 - The script works in batches of `--batch-size` diagrams (default 256): it generates a batch, judges it, writes its rows, flushes the output, and goes on with the next batch. The memory depends on the batch size, not on `--count`, and a run that stops early keeps every batch it finished. With more than one batch, stderr gets one progress line per batch.
 - The diagrams depend on the weights, the conditions, `--seed`, `--batch-size` and the device type. Batch 0 uses `--seed` itself, and each later batch a seed derived from `--seed` and its number, so the rows of a stopped run are the first complete batches of the full run. With `--count` at most `--batch-size`, the output is the same as before batches existed; another `--batch-size` gives other diagrams once `--count` is larger than it.
 - To run several jobs side by side, give each its own `--seed` and output file. Mind memory: each job runs its own solver, which uses every core unless `--threads` says otherwise.
-- Time: judging takes more than 90 % of a run, and a GPU speeds up only the generation. Measured on one PC (Ryzen 9 5950X, RTX 3070, `branch-rl-large`, `--device cuda`, `--threads 8`, `--batch-size 256`): `--ply 5 --count 1024` took 56 s to generate and 628 s to judge; `--ply 7 --count 512`, 28 s and 215 s. More solver threads (`--threads`, mind the memory) shorten the judging; long target mates take longer.
+- Time: judging takes more than 90 % of a run, and a GPU speeds up only the generation. Measured on one PC (Ryzen 9 5950X, RTX 3070, `branch-rl-large`, `--device cuda`, `--threads 8`, `--batch-size 256`): `--ply 5 --count 1024` took 56 s to generate and 628 s to judge; `--ply 7 --count 512`, 28 s and 215 s (solver 1.8.0; this solver's rule B takes longer, and returns `unknown` more often for long mates). More solver threads (`--threads`, mind the memory) shorten the judging; long target mates take longer.
 - GPU memory grows with `--batch-size`. Measured with `branch-rl-large` on an RTX 3070 (8 GB), peak `torch.cuda.max_memory_allocated`: 1,397 MiB at 256 diagrams per batch and 4,573 MiB at 1,024. On an 8 GB card that also drives the display, a batch of about 1,800 would likely not fit (not tried). If the GPU runs out of memory, lower `--batch-size`.
 - Keep the rows whose `verdict` is `sound` (the ones that passed every rule). Judging dominates the run time for long mates, because the solver proves non-mates exhaustively; `--skip-reduce` is faster but reports such diagrams as `mate`, not `sound`.
 
@@ -208,11 +210,11 @@ In USI: `G*3a 2a3a 3b3a+ 4a3a S*2b 3a4a S*3b 4a3b 4d3c+ 3b4a 2b3a+ 4a3a 1c2b+ 3a
    main line: G*3a 2a3a 3b3a+ 4a3a S*2b 3a4a S*3b 4a3b 4d3c+ 3b4a 2b3a+ 4a3a 1c2b+ 3a4a 2b3b
 ```
 
-`--sfen` (repeatable) judges the given positions instead of generating, so no model is downloaded. `--max-ply 15` is the paper's bound; the sample's default of 13 would report this problem as not mating within the bound. On one PC (Ryzen 9 5950X) the whole judge took about 4 s. It runs three solver stages, which read and write one JSON record per line:
+`--sfen` (repeatable) judges the given positions instead of generating, so no model is downloaded. `--max-ply 15` is the paper's bound; the sample's default of 13 would report this problem as not mating within the bound. On one PC (Ryzen 9 5950X) the whole judge took about 7 s. It runs three solver stages, which read and write one JSON record per line:
 
 1. **`validate`** checks that the position is a strict tsume position (for example, no attacker king) and fills in the defender's hand.
-2. **`solve --max-ply 15`** first proves the forced mate with a df-pn search (the proof tree has 463 nodes). It then checks, within 15 plies, the rules that make a problem valid: the mate length is exact, no alternative mate on the main line (余詰), no attacker piece left in hand at the end (駒余り), every piece takes part, and futile interpositions (無駄合) are not counted. It writes the designated main line shown above. About 1.2 million nodes, 0.8 s.
-3. **`reduce --max-ply 15`** tries removing each piece and re-solving, and finds that none can go (`reduction.minimality: verified`). About 3 s.
+2. **`solve --max-ply 15`** first proves the forced mate with a df-pn search (the proof tree has 463 nodes). It then checks the rules that make a problem valid: the mate length is exact, no alternative mate of any length on the main line (余詰; every other check is shown never to mate), no attacker piece left in hand at the end (駒余り), every piece takes part, and futile interpositions (無駄合) are not counted. It writes the designated main line shown above. About 1.1 million nodes, 2 s.
+3. **`reduce --max-ply 15`** tries removing each piece and re-solving, and finds that none can go (`reduction.minimality: verified`). About 4.5 s.
 
 Plain `tsume-solver solve-sfen "<SFEN>" --max-ply 15` does an exhaustive search of every line and is meant for short problems. On this problem it stops at its default budget of 100,000 nodes (`--node-budget`) with `"outcome":"UNKNOWN"`. For long problems, use the stages, as the sample does.
 
@@ -249,13 +251,13 @@ If you use only the dataset, you may instead cite it as in the CITATION.cff on t
 
 ## Status
 
-As of 2026-12-07.
+As of 2026-12-08.
 
-**Known issue: rule B does not count longer alternative mates.** The solver here (1.8.0, the rules of pipeline 0.17.0, the ones the paper's numbers use) counts another check as an alternative solution (yozume) only when it mates within the plies left on the main line. The usual tsume convention also counts an alternative that mates in more plies. A diagram this solver calls `sound` may therefore still have a longer alternative mate, and so may the dataset's v5 (its card says the same under "Known issue"). The rule is being corrected so that an alternative mate of any length counts as yozume, except at the final move; every sound row of the dataset is being judged again, and the corrected verdicts come with the dataset's v6.
+**Rule B now counts longer alternative mates.** The solver here (pipeline 0.19.0) counts another check on the main line as an alternative solution (yozume) when it forces mate at any length, except at the final move. Three kinds of alternative are not yozume (non-limitation): a promoting and a non-promoting move whose lines rejoin; drops of the same piece at different distances on one line toward the king whose lines rejoin the main line; and, in a mate in one, mating moves that all use the same piece. To clear a check the solver must show by search that it never mates; when the search does not finish within the budget the diagram is `unknown` (`rule_b_budget_exhausted`), never `sound`. The paper's numbers and the dataset's v5 use the earlier rule of solver 1.8.0 (pipeline 0.17.0), which counted an alternative only when it mated within the plies left on the main line. Every sound row of the dataset is being judged again with this rule; the verdicts come with the dataset's v6.
 
 Planned:
 
-- The corrected judge for rule B (above), with the dataset's v6.
+- The dataset's v6, judged by this solver's rule B.
 - Training code: extracting training examples from the dataset, pre-training, RL.
 - Mass-production pipeline: generation, solver judging, board reduction, and repair of yozume by adding a defender piece.
 - The full version of the paper (arXiv), and the page numbers of the proceedings in [`paper/README.md`](paper/README.md).

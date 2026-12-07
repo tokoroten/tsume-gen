@@ -169,11 +169,19 @@ pub(crate) enum Command {
     },
     /// Exact solve, uniqueness/coverage gates, features and runtime graph.
     Solve {
-        /// Mate-search ply bound (required).
+        /// Mate-search ply bound (required, or `--max-ply-from-record`).
         // Required since 2026-10-22: a forgotten bound silently judged at 11
         // (docs/experiments/solver-cli-audit/README.md §7.3).
-        #[arg(long)]
-        max_ply: u32,
+        #[arg(long, required_unless_present = "max_ply_from_record")]
+        max_ply: Option<u32>,
+        /// Each record's own `targetMatePly` is its bound (in place of
+        /// `--max-ply`), so one run judges diagrams of every length; a record
+        /// without it is an error.  Each record is what a run at
+        /// `--max-ply <its targetMatePly>` gives, byte for byte.
+        // Owner 2026-11-29 (round 3: the ply groups of a batch at once, so
+        // one group's long diagram no longer idles the cores).
+        #[arg(long, conflicts_with = "max_ply")]
+        max_ply_from_record: bool,
         /// Node budget of one search (required).
         // Required since 2026-10-22: a forgotten budget silently ran one or two
         // orders of magnitude below the catalogue's (docs/experiments/solver-cli-audit/README.md §7.3).
@@ -192,6 +200,32 @@ pub(crate) enum Command {
         // (docs/catalog/INGEST.md).
         #[arg(long)]
         emit_main_line: bool,
+        /// Experimental.  Writes the certificates of rule B's unbounded
+        /// answers to this JSONL
+        /// file, in input order: one line per certified answer,
+        /// `{"canonicalHash","sourceId","ply","usi","kind":"m1"|"nm2","mode",
+        /// "certificate"}` (`ply` and `usi` name the wrong check of the main
+        /// line).  The records keep only `certificateBytes`.
+        #[arg(long)]
+        emit_certificates: Option<String>,
+        /// Reads rule B's unbounded answers of earlier runs (files of
+        /// `--rule-b-unbounded-cache-out`; repeatable): a check whose position
+        /// after it, attacker and ladder (the split included) match an answer
+        /// is not asked again.  An `unknown` is taken as it is (the same rungs
+        /// ran out before), a `mate` / `neverMate` only when its certificate
+        /// verifies again; the entry says `unbounded.reused: true`.  For the
+        /// second stage of a two-stage run, which asks the first stage's
+        /// questions again.
+        // Owner 2026-11-29 (no duplicate unbounded work across stages).
+        #[arg(long)]
+        rule_b_unbounded_cache_in: Vec<String>,
+        /// Writes every answer rule B's unbounded ladder gives (not the
+        /// reused ones) to this JSONL file, one line each, sorted at the end
+        /// (`{"attacker","ladder","sfen","mode","verdict","nodes",
+        /// "closedSet","certificate","certificateBytes","mateProofPlies",
+        /// "split"}`).
+        #[arg(long)]
+        rule_b_unbounded_cache_out: Option<String>,
         #[command(flatten)]
         record: RecordArgs,
         #[command(flatten)]
@@ -216,8 +250,13 @@ pub(crate) enum Command {
     // docs/generation.md §5.5.  cdfpn is the RL entry since 2026-10-10; split
     // out of `solve --engine` on 2026-10-22 (docs/experiments/solver-cli-audit/README.md §7.6, §8).
     Probe {
-        /// `dfpn`, `exact-probe` or `cdfpn`.
-        #[arg(long, value_parser = ["dfpn", "exact-probe", "cdfpn"])]
+        /// `dfpn`, `exact-probe`, `cdfpn`, or the unbounded no-mate prover
+        /// (`unbounded-rulef`: rule F's counting; `unbounded-dominance`: plain
+        /// AND/OR with hand dominance; `unbounded-combined`: rule F's counting
+        /// with hand dominance and threshold switching), which ignores
+        /// `--max-ply`.
+        // The unbounded engines: measurement for the OSS bench (2026-11-28).
+        #[arg(long, value_parser = ["dfpn", "exact-probe", "cdfpn", "unbounded-rulef", "unbounded-dominance", "unbounded-combined"])]
         engine: String,
         /// Mate-search ply bound.
         #[arg(long)]
@@ -766,6 +805,15 @@ impl RecordArgs {
     }
 }
 
+/// `--rule-b-unbounded-first`'s values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum FirstArg {
+    Off,
+    Before,
+    After,
+    Only,
+}
+
 #[derive(Args, Clone, Copy)]
 pub(crate) struct PositionParallel {
     /// The exact search's transposition table: `exact` (default) or
@@ -792,6 +840,371 @@ pub(crate) struct PositionParallel {
     /// `T / P` records run at a time (`--threads T`).
     #[arg(long, default_value_t = 1)]
     pub(crate) prober_threads: usize,
+    /// Rule B's longer alternatives: a check other than the correct moves at
+    /// a main-line attack node (not the final move) that forces mate within
+    /// this many plies of the diagram is yozume; one whose question runs out
+    /// of budget leaves the diagram unresolved (`rule_b_budget_exhausted`).
+    /// Another value than the default changes verdicts, and `--emit-record`
+    /// records then carry `+bd<N>` after the solver id.
+    // PIPELINE_VERSION 0.18.0, owner 2026-11-26 (rule B follows the
+    // convention); the cap counts from the diagram since 2026-11-27.
+    #[arg(long, default_value_t = tsume_solver::rule_b_deep::RULE_B_DEEP_CAP)]
+    pub(crate) rule_b_deep_cap: u32,
+    /// Rule B's bounded variant, for the TypeScript parity checks and
+    /// measurements only: a longer-alternative check refuted up to
+    /// `--rule-b-deep-cap` clears the check.  By default such a check is asked
+    /// of the unbounded prover, and one it does not prove never mate leaves
+    /// the diagram unresolved.  Changes verdicts: `--emit-record` records
+    /// carry `+bb`.
+    // owner 2026-11-28 (Codex review r3): the bounded variant (the rule until
+    // then) becomes a stamped test/diff-only mode, which the catalogue ingest
+    // refuses without --allow-rule-b-variant.
+    #[arg(long)]
+    pub(crate) rule_b_bounded: bool,
+    /// Accepted and ignored: the strict reading is the default
+    /// (`--rule-b-bounded` is the other one).
+    // The default since 2026-11-28.
+    #[arg(long, hide = true)]
+    #[allow(dead_code)]
+    pub(crate) rule_b_strict: bool,
+    /// Tests only: replaces the unbounded prover's ladder by one rung of plain
+    /// search with hand dominance on this many nodes.  Changes verdicts: the
+    /// records carry `+ub<N>`.
+    // Added 2026-11-28 so a test can reach an unresolved check (the default
+    // ladder settles the small diagrams); the ingest refuses `+ub<N>`.
+    #[arg(long, hide = true)]
+    pub(crate) rule_b_unbounded_budget: Option<u64>,
+    /// Rule B's unbounded ladder: the rungs of 20M nodes and more (D20, F20,
+    /// C20, C50) are asked split into independent single-thread jobs (a
+    /// frontier of defender replies and every check, at least 64 jobs and 4
+    /// a thread) on a work-stealing pool that the record workers join when
+    /// their queue is empty (the tail of a batch), so a heavy question takes
+    /// the idle cores.  Each job's answer is its own prover's; the never-mate
+    /// is the union of the jobs' closed sets and the frontier, its `nm2`
+    /// verified as one prover's.  The verdicts are the split's (the same at
+    /// any `--threads` up to 16; a function of the position and budget), not
+    /// the one-prover ladder's: records carry `+ubs` and `unbounded.split`.
+    /// Off by default (the one-thread ladder, byte for byte).
+    // Owner 2026-11-29 ("low rungs single-thread, high rungs multi-thread";
+    // the speed-up of threads inside one prover is not linear, so the work
+    // is split into independent jobs: reports/work/ubpar-1129/REPORT.md).
+    #[arg(long)]
+    pub(crate) rule_b_unbounded_split: bool,
+    /// Rule B's unbounded ladder: the wrong checks of one diagram climb it at
+    /// once, each check's ladder one single-thread task of the pool that the
+    /// record workers join when their queue is empty (near-linear, and each
+    /// check's answer deterministic), every prover on the one-thread
+    /// ladder's table (under `--rule-b-unbounded-memory-gb`).  The record is
+    /// the check-by-check ladder's byte for byte (the checks after the first
+    /// certified mate dropped); records carry `+ubp`.  The bounded
+    /// questions before the ladder (step 2, the deep question's probe and its
+    /// 10M/50M ladder) are tasks of the same pool, one a check, applied in
+    /// the record's order (the record is byte-identical to the serial one).
+    /// Implied by `--rule-b-unbounded-split`.  Off by default.
+    // Round 2, 2026-11-29.
+    #[arg(long)]
+    pub(crate) rule_b_unbounded_parallel: bool,
+    /// With `--rule-b-unbounded-split`: the jobs share their closed sets (v2,
+    /// round 2): a job's set that leans on no open frontier position is
+    /// published when it ends (`WriteOK`, the Lean model's `ParShare`), the
+    /// others at the round's barrier once what they lean on is published; the
+    /// jobs read the published positions as never mate (and, under hand
+    /// dominance, their weaker hands).  Every answer is still the composed,
+    /// verified `nm2` / `m1`; which questions end unknown may change with the
+    /// threads (timing), a certified verdict never.  Records carry `+ubsh`.
+    // Owner 2026-11-29 (only the unknown set may vary with the threads).
+    #[arg(long)]
+    pub(crate) rule_b_unbounded_split_share: bool,
+    /// Rule B's unbounded provers alive at once (one a check's ladder, each
+    /// counted at its table cap or its mode's last rung, whichever is less,
+    /// at 175 bytes an entry: 3.5 GB for the 20M-node modes, 4.9 GB for the
+    /// combined prover, 1.2 GB for the split's pilots) stay within this many
+    /// GB; a ladder waits
+    /// for room before each mode.  Scheduling only: no answer depends on it.  A split
+    /// question's jobs (at most one a thread, about 0.3 GB each) and the
+    /// classical prober's tables come on top.  0: no bound.
+    /// Default: the physical memory available when the run starts (in a
+    /// Linux container, at most the cgroup's room) less 5 GB and 0.5 GB a
+    /// worker thread (`--threads`: the jobs and tables outside the bound), at
+    /// most 5 GB a thread (a thread holds one prover at a time), at least
+    /// 4 GB (`tsume_solver::sysmem::default_memory_gb`; 16 when the OS does
+    /// not say).  A value given here wins.
+    // Owner 2026-11-29 (bench200 peaked at 20.2 GB; the PC keeps 5 GB free);
+    // the default from the machine the same day.
+    #[arg(long)]
+    pub(crate) rule_b_unbounded_memory_gb: Option<u64>,
+    /// Each check's unbounded ladder spends at most this many nodes (over
+    /// all its modes) in this run; a check it stops is unknown here, recorded
+    /// `unbounded.cut: true` and written to `--rule-b-unbounded-cache-out` as
+    /// cut, and a later stage reading that cache asks it again from the start
+    /// on the whole ladder.  An answer within the cap is the whole ladder's.
+    /// The provers' memory permits count the capped budgets, so more run at
+    /// once.  For the first stage of a two-stage run.  Records carry
+    /// `+ubcap<N>`.  0 (the default): off.
+    // Owner 2026-11-29, round 4 ("long problems stop at stage 1 after a
+    // while and go on in stage 2"; nodes, not time).
+    #[arg(long, default_value_t = 0)]
+    pub(crate) rule_b_unbounded_stage_cap: u64,
+    /// The superior repetition in the unbounded ladder's plain mode (D2,
+    /// D20): an attack position met on the search's path with the same board
+    /// as an open ancestor and a strictly larger attacker's hand is the
+    /// attacker's win on that path (the formal model's `PumpCycle.lean`,
+    /// `LCert.sound`); its proofs are written only once the ancestor is
+    /// proved, and a `Mate` is certified by an ordinary `m1` with the cycle
+    /// unrolled until the defender cannot pay (else unknown).  The rule F
+    /// modes (F20, C20, C50) do not use it.  Records carry `+ubpump`.  Off by
+    /// default.
+    // Owner 2026-11-29, round 5.
+    #[arg(long)]
+    pub(crate) rule_b_unbounded_pump: bool,
+    /// The lazy interposition drops in every mode of the unbounded ladder: a
+    /// defence node's drops on one square are expanded one piece at a time
+    /// (pawn, knight, lance, silver, bishop, rook, gold), the next once the
+    /// one before it is mate; moves and the king's escapes from the start;
+    /// the node mate only when every drop is expanded and mate.  The same
+    /// verdicts and certificates, other nodes.  `=2` (version 2, the
+    /// default): a defence node's pn also counts each drop not yet expanded
+    /// as 1; records carry `+uld2`.  `=1` (or the flag alone): version 1, the
+    /// pn of the expanded children only; records carry `+uld`.  `=0`: off (no
+    /// tag).
+    // Owner 2026-11-29 (after KomoringHeights v0.5.0's description); version
+    // 2 the same day; version 2 the default the same day (「切り替えなさい」).
+    #[arg(long, num_args = 0..=1, default_value_t = tsume_solver::rule_b_deep::LAZY_DROPS_DEFAULT,
+          default_missing_value = "1", require_equals = true,
+          value_parser = clap::value_parser!(u8).range(0..=2))]
+    pub(crate) rule_b_unbounded_lazy_drops: u8,
+    /// The lazy promotions in every mode of the unbounded ladder: a bishop's,
+    /// rook's or pawn's move that may promote or not is expanded promoting
+    /// first, the move without promotion once the promotion is decided (a
+    /// delay, never a cut).  Silver, knight and lance both ways from the
+    /// start.  The same verdicts and certificates, other nodes.  `=1` (the
+    /// bare flag): the defender's moves (after the promotion is mate) and the
+    /// attacker's checks (after the promoting check is not), records `+ulp`;
+    /// `=2` (the default): the defender's moves only, `+ulpd`; `=0` or
+    /// `--no-rule-b-unbounded-lazy-promo`: off (no tag).  The later of the
+    /// two flags wins.
+    // Owner 2026-11-29, round 6; the default the same day;
+    // version 2 the default in round 8 (2026-11-30: the attacker's delay hid
+    // mates).
+    #[arg(long, num_args = 0..=1, default_value_t = tsume_solver::rule_b_deep::LAZY_PROMO_DEFAULT,
+          default_missing_value = "1", require_equals = true,
+          value_parser = clap::value_parser!(u8).range(0..=2),
+          overrides_with = "no_rule_b_unbounded_lazy_promo")]
+    pub(crate) rule_b_unbounded_lazy_promo: u8,
+    /// Turns `--rule-b-unbounded-lazy-promo` off.
+    #[arg(long, overrides_with = "rule_b_unbounded_lazy_promo")]
+    pub(crate) no_rule_b_unbounded_lazy_promo: bool,
+    /// With a lazy delay on, ties between children go to the eager order's
+    /// first, so a deferred move expanded late is chosen as without the delay
+    /// (records `+ult`).  On by default; this turns it off (round 7's lazy
+    /// search: the late move loses every tie).
+    // Round 8, 2026-11-30.
+    #[arg(long)]
+    pub(crate) no_rule_b_unbounded_lazy_ties: bool,
+    /// With a lazy delay on, a group's next deferred move is expanded also
+    /// once the search below its latest child, still open, has gone this many
+    /// plies deep, counted from the node that defers (the deepest path depth
+    /// of this prover's own descents through that child, over its visits;
+    /// records `+ulfd<N>`).  10 by default; 0 off.
+    // The owner's depth trigger, round 8, 2026-11-30.
+    #[arg(long, default_value_t = tsume_solver::rule_b_deep::LAZY_FALLBACK_DEFAULT.depth)]
+    pub(crate) rule_b_unbounded_lazy_fallback_depth: u32,
+    /// With a lazy delay on, a group's next deferred move is expanded also
+    /// once its latest child, still open, has a pn (at an attack node) or a
+    /// dn (at a defence node) of at least this (records `+ulfp<N>`).  0 (the
+    /// default): off.
+    // Round 8, 2026-11-30.
+    #[arg(long, default_value_t = tsume_solver::rule_b_deep::LAZY_FALLBACK_DEFAULT.pn)]
+    pub(crate) rule_b_unbounded_lazy_fallback_pn: u32,
+    /// The strict reading: each wrong check left for the bounded "mate
+    /// within the cap" questions is first asked of the plain unbounded prover
+    /// with hand dominance on 10,000 nodes, `before`
+    /// the small probe or `after` it (before the 10M/50M ladder).  A certified
+    /// never mate settles the check, a certified mate within the cap is the
+    /// bounded mate (its line and length walked as before), anything else
+    /// goes on as without it.  Verdicts are the same; which check is named
+    /// the mate and the settled checks' `gateKind` / `boundedAt` may differ
+    /// (records `+ubfb<N>` / `+ubfa<N>`).  `before` was the default of round 9
+    /// (bench200 at 8 threads, 6 GB, the round-8 ladder otherwise:
+    /// CPU 10,323 -> 7,174 s on the 105 sound and unknown rows, the same
+    /// verdicts, named checks, `matePly` and lines); `off` is round 8.
+    /// `only` (ubfast): the pass in place of every bounded
+    /// question (no small probe, no 10M/50M ladder): a certified mate
+    /// settles the check at any length (its line walked when its proof ends
+    /// within the cap), the checks left open go to the unbounded ladder
+    /// alone (records `+ubfo<N>`).  `only` is the default since ubfast
+    /// (bench200 A-B-A at 16 threads, 24 GB: weighted CPU 7.6 ->
+    /// 4.5 s a row, the same verdicts); `before` is round 9.
+    // Round 9 and ubfast, 2026-11-30.
+    // One flag a feature (owner 2026-11-30): the budget is
+    // `UNBOUNDED_FIRST_NODES`; tests set others with
+    // `set_unbounded_first_for_tests`.
+    #[arg(long, value_enum, default_value_t = FirstArg::Only)]
+    pub(crate) rule_b_unbounded_first: FirstArg,
+    /// Rule B's unbounded ladder by mode across the checks of a diagram:
+    /// every open check through one mode's rungs before any goes on to the
+    /// next, the first certified mate stopping them all (the checks left are
+    /// recorded `unbounded.skipped: "decided"`).  The verdict is the
+    /// check-by-check ladder's; the record's entries and the cost differ:
+    /// records carry `+ubr`.  Off by default.
+    #[arg(long)]
+    pub(crate) rule_b_unbounded_rung_major: bool,
+    /// Rule B's external oracle (the KomoringHeights re-judge): the path of
+    /// a KomoringHeights fork binary with
+    /// `tsume-batch` (JSON lines on stdin / stdout, one process a solver
+    /// thread, one thread and a cleared table a question; never linked).
+    /// Under `--rule-b-unbounded-first only` (the default), every wrong check
+    /// the first pass leaves open is asked of it in the record's order: a
+    /// mate is re-proved by our classical prober within the oracle's length
+    /// (then yozume; taken as it is when the re-proof runs out, our unbounded
+    /// ladder when it refutes), a no-mate is taken as never mate without a
+    /// proof (both sampled for an audit by our ladder,
+    /// `--rule-b-oracle-audit`), an
+    /// unknown stays unresolved (the next stage), an error or a defender with
+    /// more than 100 replies goes to our ladder.  Needs
+    /// `--rule-b-oracle-id`; records carry `+kh<id>n<nodes>h<MB>f<rulef>a<per mille>`
+    /// and `ruleBWrongChecks` version 8.  Off by default.
+    // owner 2026-11-30 (docs/experiments/rejudge-kh/README.md).
+    #[arg(long, value_parser = leak_str)]
+    pub(crate) rule_b_oracle: Option<&'static str>,
+    /// The oracle's build id (the fork's commit, `[0-9A-Za-z]+`), written into
+    /// the solver id.
+    #[arg(long, value_parser = parse_oracle_id)]
+    pub(crate) rule_b_oracle_id: Option<&'static str>,
+    /// The oracle's node budget a question.
+    #[arg(long, default_value_t = tsume_solver::rule_b_oracle::ORACLE_NODES_DEFAULT)]
+    pub(crate) rule_b_oracle_nodes: u64,
+    /// The oracle's hash (MB) a process (one process a solver thread).
+    #[arg(long, default_value_t = tsume_solver::rule_b_oracle::ORACLE_HASH_MB_DEFAULT)]
+    pub(crate) rule_b_oracle_hash: u64,
+    /// The oracle's futile-interposition mode (KomoringHeights' `rulef`): 0
+    /// (off, the default: fewer nodes on bench200's open checks) or 2 (the F2
+    /// drops: mate lengths nearer ours).  The verdicts are the same; the nodes
+    /// differ.  A certificate is always asked with 0.
+    #[arg(long, default_value_t = tsume_solver::rule_b_oracle::ORACLE_RULE_F_DEFAULT,
+          value_parser = parse_oracle_rulef)]
+    pub(crate) rule_b_oracle_rulef: u8,
+    /// Per mille of the oracle's no-mates, and of its mates taken as they
+    /// are, asked again of our whole unbounded ladder (deterministic, from
+    /// the position after the check); the opposite answer there is a
+    /// disagreement (`oracle.audit: "disagree"`).
+    #[arg(long, default_value_t = tsume_solver::rule_b_oracle::AUDIT_PER_MILLE_DEFAULT,
+          value_parser = clap::value_parser!(u32).range(0..=1000))]
+    pub(crate) rule_b_oracle_audit: u32,
+    /// The oracle's search threads a question (KomoringHeights' `Threads`,
+    /// one table shared): the third stage's large re-asks.
+    /// Above 1 its node counts, and which question runs out, vary from run
+    /// to run (its verdicts are sound; ours are re-proved as at 1); its
+    /// certificates are asked again on a one-thread process.  Written into
+    /// the solver id (`t<N>`) when not 1.
+    // owner 2026-12-01.
+    #[arg(long, default_value_t = 1,
+          value_parser = clap::value_parser!(u32).range(1..=256))]
+    pub(crate) rule_b_oracle_threads: u32,
+    /// Experimental.  The oracle's m1 certificate questions: the builder's step limit
+    /// (KH's `certSteps`, fork eaed3eea; its default 1M stops long proofs at
+    /// "step limit").  With `--rule-b-oracle-cert-nodes`; both or neither.
+    /// Written into the solver id (`s<N>c<M>`) when set.
+    #[arg(long, requires = "rule_b_oracle_cert_nodes",
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) rule_b_oracle_cert_steps: Option<u64>,
+    /// Experimental.  The oracle's m1 certificate questions: the builder's extra search
+    /// nodes (KH's `certNodes`, default 10M).  With `--rule-b-oracle-cert-steps`.
+    #[arg(long, requires = "rule_b_oracle_cert_steps",
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) rule_b_oracle_cert_nodes: Option<u64>,
+    /// A wall-clock limit (seconds) on each oracle question, an operational
+    /// guard only (KH once ran past its node limit with a tiny hash): past
+    /// it the engine is killed and restarted and the question is
+    /// `unknown` (`oracle.watchdog`), never a mate or a no-mate.  In the
+    /// solver id (`w<N>`) only when not the default.
+    #[arg(long, default_value_t = tsume_solver::rule_b_oracle::WATCHDOG_SECS_DEFAULT,
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) rule_b_oracle_watchdog_secs: u64,
+    /// Phase 2 of the yozume list: a row settled as yozume goes on asking
+    /// the main line's remaining checks (the first pass, then the oracle);
+    /// the oracle's mates are unverified (`deep: "oracleMate"`, the list's
+    /// `evidence: "kh"`) except the list's first 10, re-proved by our
+    /// bounded prover.  Verdicts are unchanged.  Needs `--rule-b-oracle`;
+    /// records carry `+enum`.
+    // owner 2026-12-01, docs/catalog/YOZUME_LIST.md.
+    #[arg(long)]
+    pub(crate) rule_b_enumerate: bool,
+    /// `--rule-b-enumerate`: the oracle's node budget a question of the
+    /// enumeration (after the deciding yozume; `--rule-b-oracle-nodes` stays
+    /// the budget of the questions that decide).  In the solver id
+    /// (`+enumo<N>r<M>`).
+    #[arg(long, default_value_t = tsume_solver::rule_b_deep::ENUMERATE_ORACLE_NODES,
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) rule_b_enumerate_oracle_nodes: u64,
+    /// `--rule-b-enumerate`: the node budget of each re-proof of the list's
+    /// first 10 oracle mates by our bounded prover.  In the solver id.
+    #[arg(long, default_value_t = tsume_solver::rule_b_deep::ENUMERATE_REPROOF_NODES,
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) rule_b_enumerate_reproof_nodes: u64,
+    /// Writes, beside `ruleBWrongChecks`, the proof tree (a mate) or the
+    /// refutation tree (no mate within the cap) of every wrong check rule B
+    /// asked about, as `extra.ruleBProofTrees` (and `--emit-record`'s
+    /// `judgement.rejudge.ruleBProofTrees`).  Measurement only: verdicts and
+    /// every other byte are unchanged.  Off by default.
+    // Owner 2026-11-27 ("3はオプションで入れましょう").
+    #[arg(long)]
+    pub(crate) rule_b_emit_proof_trees: bool,
+    /// Writes the uchifuzume (pawn-drop mate) routes of every solved diagram
+    /// as `extra.uchifuzume` (and `--emit-record`'s
+    /// `judgement.rejudge.uchifuzume`): over the solution tree, the attacker
+    /// turns where a pawn drop would mate, the defender replies before them,
+    /// the other checks that would mate within the plies left if a mating pawn
+    /// drop were legal, and the non-promotions of the main line that avoid
+    /// one, each marked when it is on the main line; and the main line's own
+    /// scan (`mainLine`: its pawn-drop-mate turns and the non-promotions that
+    /// avoid uchifuzume, with their gaps).  The record also gets the routes'
+    /// cost, `judgement.uchifuzumeCpuMs`.  Measurement only: verdicts and
+    /// every other byte are unchanged.  Off by default.
+    // Owner 2026-11-28 (the full re-judge's uchifuzume flag, kinds, gap; the
+    // re-judge fills the features in one pass, no separate backfill).
+    #[arg(long)]
+    pub(crate) emit_uchifuzume: bool,
+    /// The node cap of one tree of `--rule-b-emit-proof-trees`; a tree cut
+    /// there says `"truncated": true`.
+    #[arg(long, default_value_t = tsume_solver::rule_b_trees::PROOF_TREE_NODES)]
+    pub(crate) rule_b_proof_tree_nodes: u32,
+    /// The ordered writer's window: at most N records read but not yet
+    /// written (`schedule::Schedule::in_flight`).  0 (default) is
+    /// 32 × the record workers.  A slow record at the head stops the reading
+    /// once the window is full and the other workers idle; a larger window
+    /// keeps them busy at the cost of the buffered rows (a 16-thread `solve`
+    /// on light inputs used 45-78 % of its threads).  The output bytes never
+    /// depend on it.
+    // 2026-12-01, measured on the cloud boxes.
+    #[arg(long, default_value_t = 0)]
+    pub(crate) in_flight_rows: usize,
+}
+
+/// A flag's text kept for the run (`PositionParallel` is `Copy`).
+fn leak_str(text: &str) -> std::result::Result<&'static str, String> {
+    if text.is_empty() {
+        return Err("empty".into());
+    }
+    Ok(Box::leak(text.to_string().into_boxed_str()))
+}
+
+/// `--rule-b-oracle-rulef`: 0 or 2.
+fn parse_oracle_rulef(text: &str) -> std::result::Result<u8, String> {
+    match text {
+        "0" => Ok(0),
+        "2" => Ok(2),
+        _ => Err(format!("expected 0 or 2, got {text:?}")),
+    }
+}
+
+/// `--rule-b-oracle-id`: ASCII letters and digits only (it goes into the
+/// solver id, whose `+`, `/` and `-` are separators).
+fn parse_oracle_id(text: &str) -> std::result::Result<&'static str, String> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(format!("expected [0-9A-Za-z]+, got {text:?}"));
+    }
+    leak_str(text)
 }
 
 pub(crate) fn parse_table_mode(text: &str) -> std::result::Result<TableMode, String> {
@@ -799,11 +1212,116 @@ pub(crate) fn parse_table_mode(text: &str) -> std::result::Result<TableMode, Str
 }
 
 impl PositionParallel {
+    /// `--rule-b-unbounded-lazy-promo` in effect: on unless
+    /// `--no-rule-b-unbounded-lazy-promo` came last.
+    pub(crate) fn lazy_promo(&self) -> u8 {
+        if self.no_rule_b_unbounded_lazy_promo {
+            0
+        } else {
+            self.rule_b_unbounded_lazy_promo
+        }
+    }
+
+    /// Whether a lazy delay is on (the ties' and the fallback's tags).
+    fn lazy_on(&self) -> bool {
+        self.rule_b_unbounded_lazy_drops > 0 || self.lazy_promo() > 0
+    }
+
+    /// `--rule-b-unbounded-lazy-fallback-*`.
+    pub(crate) fn lazy_fallback(&self) -> tsume_solver::cdfpn::unbounded::LazyFallback {
+        tsume_solver::cdfpn::unbounded::LazyFallback {
+            pn: self.rule_b_unbounded_lazy_fallback_pn,
+            nodes: 0,
+            depth: self.rule_b_unbounded_lazy_fallback_depth,
+        }
+    }
+
+    /// `--rule-b-unbounded-memory-gb`, else the machine's default on
+    /// `threads` worker threads ([`tsume_solver::sysmem::default_memory_gb`]),
+    /// derived once a process (the memory available drops as the workers
+    /// build their tables; the first worker's reading is every worker's).
+    pub(crate) fn unbounded_memory_gb(&self, threads: usize) -> u64 {
+        static DERIVED: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        self.rule_b_unbounded_memory_gb.unwrap_or_else(|| {
+            let available = *DERIVED.get_or_init(tsume_solver::sysmem::available_bytes);
+            tsume_solver::sysmem::default_memory_gb(available, threads)
+        })
+    }
+
+    /// `--rule-b-unbounded-first` (its budget [`UNBOUNDED_FIRST_NODES`]).
+    ///
+    /// [`UNBOUNDED_FIRST_NODES`]: tsume_solver::rule_b_deep::UNBOUNDED_FIRST_NODES
+    pub(crate) fn unbounded_first(&self) -> (tsume_solver::rule_b_deep::FirstPass, u64) {
+        use tsume_solver::rule_b_deep::FirstPass;
+        let pass = match self.rule_b_unbounded_first {
+            FirstArg::Off => FirstPass::Off,
+            FirstArg::Before => FirstPass::Before,
+            FirstArg::After => FirstPass::After,
+            FirstArg::Only => FirstPass::Only,
+        };
+        (pass, tsume_solver::rule_b_deep::UNBOUNDED_FIRST_NODES)
+    }
+
     /// One record at a time on one thread (`validate`, which runs no search).
     pub(crate) const SINGLE: Self = Self {
         table: TableMode::Exact,
         prober_threads: 1,
+        rule_b_deep_cap: tsume_solver::rule_b_deep::RULE_B_DEEP_CAP,
+        rule_b_bounded: false,
+        rule_b_strict: false,
+        rule_b_unbounded_budget: None,
+        rule_b_unbounded_split: false,
+        rule_b_unbounded_split_share: false,
+        rule_b_unbounded_parallel: false,
+        rule_b_unbounded_memory_gb: None,
+        rule_b_unbounded_stage_cap: 0,
+        rule_b_unbounded_pump: false,
+        rule_b_unbounded_lazy_drops: tsume_solver::rule_b_deep::LAZY_DROPS_DEFAULT,
+        rule_b_unbounded_lazy_promo: tsume_solver::rule_b_deep::LAZY_PROMO_DEFAULT,
+        no_rule_b_unbounded_lazy_promo: false,
+        no_rule_b_unbounded_lazy_ties: false,
+        rule_b_unbounded_lazy_fallback_depth: tsume_solver::rule_b_deep::LAZY_FALLBACK_DEFAULT
+            .depth,
+        rule_b_unbounded_lazy_fallback_pn: tsume_solver::rule_b_deep::LAZY_FALLBACK_DEFAULT.pn,
+        rule_b_unbounded_first: FirstArg::Off,
+        rule_b_unbounded_rung_major: false,
+        rule_b_oracle: None,
+        rule_b_oracle_id: None,
+        rule_b_oracle_nodes: tsume_solver::rule_b_oracle::ORACLE_NODES_DEFAULT,
+        rule_b_oracle_hash: tsume_solver::rule_b_oracle::ORACLE_HASH_MB_DEFAULT,
+        rule_b_oracle_rulef: tsume_solver::rule_b_oracle::ORACLE_RULE_F_DEFAULT,
+        rule_b_oracle_audit: tsume_solver::rule_b_oracle::AUDIT_PER_MILLE_DEFAULT,
+        rule_b_oracle_threads: 1,
+        rule_b_oracle_cert_steps: None,
+        rule_b_oracle_cert_nodes: None,
+        rule_b_oracle_watchdog_secs: tsume_solver::rule_b_oracle::WATCHDOG_SECS_DEFAULT,
+        rule_b_enumerate: false,
+        rule_b_enumerate_oracle_nodes: tsume_solver::rule_b_deep::ENUMERATE_ORACLE_NODES,
+        rule_b_enumerate_reproof_nodes: tsume_solver::rule_b_deep::ENUMERATE_REPROOF_NODES,
+        rule_b_emit_proof_trees: false,
+        emit_uchifuzume: false,
+        rule_b_proof_tree_nodes: tsume_solver::rule_b_trees::PROOF_TREE_NODES,
+        in_flight_rows: 0,
     };
+
+    /// The cap rule B's deep question uses: `--rule-b-deep-cap`, or, when the
+    /// flag is left at its default, [`RULE_B_TEST_CAP_ENV`] (test suites of
+    /// other rules only; a run with it is tagged `+bd<N>` like the flag).
+    pub(crate) fn rule_b_deep_cap(self) -> u32 {
+        if self.rule_b_deep_cap != tsume_solver::rule_b_deep::RULE_B_DEEP_CAP {
+            return self.rule_b_deep_cap;
+        }
+        rule_b_test_cap().unwrap_or(self.rule_b_deep_cap)
+    }
+
+    /// The bounded variant: `--rule-b-bounded`, or [`RULE_B_TEST_CAP_ENV`]
+    /// when it is in force (the flag `--rule-b-deep-cap` left at its default):
+    /// the test suites of other rules run rule B bounded at their cap.
+    pub(crate) fn rule_b_bounded(self) -> bool {
+        self.rule_b_bounded
+            || (self.rule_b_deep_cap == tsume_solver::rule_b_deep::RULE_B_DEEP_CAP
+                && rule_b_test_cap().is_some())
+    }
 
     /// The `--emit-record` records' solver id: `+pdfpn` appended with a parallel
     /// prober (counts and budget-outs may vary with the threads, verdicts do
@@ -819,6 +1337,101 @@ impl PositionParallel {
             if self.prober_threads > 1 {
                 ctx.solver_id.push_str(PDFPN_TAG);
             }
+            let cap = self.rule_b_deep_cap();
+            if cap != tsume_solver::rule_b_deep::RULE_B_DEEP_CAP {
+                ctx.solver_id.push_str(&format!("+bd{cap}"));
+            }
+            if self.rule_b_bounded() {
+                ctx.solver_id.push_str(BOUNDED_TAG);
+            }
+            if tsume_solver::reduce::share_facts() {
+                // `TSUME_PROBER_SHARE_FACTS=1`, a measurement.
+                ctx.solver_id.push_str("+sf");
+            }
+            if self.rule_b_unbounded_split && !self.rule_b_bounded() {
+                ctx.solver_id.push_str(SPLIT_TAG);
+                if self.rule_b_unbounded_split_share {
+                    ctx.solver_id.push_str(SHARE_TAG);
+                }
+            } else if self.rule_b_unbounded_parallel && !self.rule_b_bounded() {
+                ctx.solver_id.push_str(PARALLEL_TAG);
+            }
+            if self.rule_b_unbounded_rung_major && !self.rule_b_bounded() {
+                ctx.solver_id.push_str(RUNG_MAJOR_TAG);
+            }
+            if self.rule_b_unbounded_pump && !self.rule_b_bounded() {
+                ctx.solver_id.push_str("+ubpump");
+            }
+            // The lazy flags keep their tags on by default too (2026-11-29):
+            // the rows of the eager search (before the switch, or `=0` /
+            // `--no-...`) stay told apart by the tag's absence.
+            match self.rule_b_unbounded_lazy_drops {
+                v @ 1.. if !self.rule_b_bounded() => {
+                    ctx.solver_id.push_str("+uld");
+                    if v > 1 {
+                        ctx.solver_id.push_str(&v.to_string());
+                    }
+                }
+                _ => {}
+            }
+            match self.lazy_promo() {
+                0 => {}
+                _ if self.rule_b_bounded() => {}
+                1 => ctx.solver_id.push_str("+ulp"),
+                _ => ctx.solver_id.push_str("+ulpd"),
+            }
+            // Round 8 (2026-11-30): the ties and the fallback, with a delay.
+            if self.lazy_on() && !self.rule_b_bounded() {
+                if !self.no_rule_b_unbounded_lazy_ties {
+                    ctx.solver_id.push_str("+ult");
+                }
+                let f = self.lazy_fallback();
+                if f.depth > 0 {
+                    ctx.solver_id.push_str(&format!("+ulfd{}", f.depth));
+                }
+                if f.pn > 0 {
+                    ctx.solver_id.push_str(&format!("+ulfp{}", f.pn));
+                }
+            }
+            // Round 9 (2026-11-30): the unbounded-first pass.  Not
+            // `+ub<digits>`.
+            match self.unbounded_first() {
+                _ if self.rule_b_bounded() => {}
+                (tsume_solver::rule_b_deep::FirstPass::Before, n) => {
+                    ctx.solver_id.push_str(&format!("+ubfb{n}"))
+                }
+                (tsume_solver::rule_b_deep::FirstPass::After, n) => {
+                    ctx.solver_id.push_str(&format!("+ubfa{n}"))
+                }
+                (tsume_solver::rule_b_deep::FirstPass::Only, n) => {
+                    ctx.solver_id.push_str(&format!("+ubfo{n}"))
+                }
+                _ => {}
+            }
+            if self.rule_b_unbounded_stage_cap > 0 && !self.rule_b_bounded() {
+                // Not `+ub<digits>` (`RULE_B_VARIANT_RE`): the answers within
+                // the cap are the whole ladder's.
+                ctx.solver_id
+                    .push_str(&format!("+ubcap{}", self.rule_b_unbounded_stage_cap));
+            }
+            if let Some(oracle) = self.oracle() {
+                ctx.solver_id.push_str(&oracle.tag());
+                if self.rule_b_enumerate {
+                    ctx.solver_id.push_str(&format!(
+                        "+enumo{}r{}",
+                        self.rule_b_enumerate_oracle_nodes, self.rule_b_enumerate_reproof_nodes
+                    ));
+                }
+            }
+            if let Some(nodes) = self.rule_b_unbounded_budget {
+                ctx.solver_id.push_str(&format!("+ub{nodes}"));
+            } else if let Some(cap) = tsume_solver::rule_b_deep::unbounded_test_cap() {
+                // The test cap of the unbounded ladder: only the strict
+                // reading asks the unbounded prover.
+                if !self.rule_b_bounded() {
+                    ctx.solver_id.push_str(&format!("+uc{cap}"));
+                }
+            }
             (path, ctx)
         })
     }
@@ -829,7 +1442,43 @@ impl PositionParallel {
     /// [`run`] calls it before a command opens any output (Codex review of
     /// 1.0.0 R1: refused later, `--emit-record` and the other side files were
     /// already truncated).
+    /// `--rule-b-oracle` and its options (`None`: off, or the bounded
+    /// variant, which asks no unbounded question).
+    pub(crate) fn oracle(&self) -> Option<tsume_solver::rule_b_oracle::OracleConfig> {
+        let path = self.rule_b_oracle?;
+        if self.rule_b_bounded() {
+            return None;
+        }
+        Some(tsume_solver::rule_b_oracle::OracleConfig {
+            path: path.to_string(),
+            id: self.rule_b_oracle_id.unwrap_or("unknown").to_string(),
+            nodes: self.rule_b_oracle_nodes.max(1),
+            hash_mb: self.rule_b_oracle_hash.max(1),
+            rule_f: self.rule_b_oracle_rulef,
+            audit_per_mille: self.rule_b_oracle_audit,
+            threads: self.rule_b_oracle_threads.max(1),
+            cert_limits: self
+                .rule_b_oracle_cert_steps
+                .zip(self.rule_b_oracle_cert_nodes),
+            watchdog_ms: self.rule_b_oracle_watchdog_secs.saturating_mul(1000),
+        })
+    }
+
     pub(crate) fn refuse_unsupported(self) {
+        if self.rule_b_enumerate && self.rule_b_oracle.is_none() {
+            eprintln!("tsume-solver: --rule-b-enumerate needs --rule-b-oracle");
+            std::process::exit(2);
+        }
+        if self.rule_b_oracle.is_some() {
+            if self.rule_b_oracle_id.is_none() {
+                eprintln!("tsume-solver: --rule-b-oracle needs --rule-b-oracle-id (the engine's build, for the solver id)");
+                std::process::exit(2);
+            }
+            if self.unbounded_first().0 != tsume_solver::rule_b_deep::FirstPass::Only {
+                eprintln!("tsume-solver: --rule-b-oracle runs under --rule-b-unbounded-first only (the default)");
+                std::process::exit(2);
+            }
+        }
         if self.prober_threads > 1 && !tsume_solver::cdfpn::leaf_search() {
             eprintln!("tsume-solver: TSUME_CDFPN_LEAF=0 (tests only) runs on one prober thread; drop --prober-threads");
             std::process::exit(2);
@@ -867,6 +1516,34 @@ impl PositionParallel {
             self.prober_threads,
             tsume_solver::cdfpn::PAR_TABLE_BITS,
         );
+        tsume_solver::rule_b_deep::set_deep_cap(self.rule_b_deep_cap());
+        tsume_solver::rule_b_deep::set_strict(!self.rule_b_bounded());
+        tsume_solver::rule_b_deep::set_unbounded_budget(self.rule_b_unbounded_budget);
+        tsume_solver::rule_b_deep::set_rung_major(self.rule_b_unbounded_rung_major);
+        tsume_solver::cdfpn::unbounded::split::set_share(self.rule_b_unbounded_split_share);
+        tsume_solver::rule_b_deep::set_unbounded_memory_gb(
+            self.unbounded_memory_gb(tsume_solver::rule_b_deep::run_threads()),
+        );
+        tsume_solver::rule_b_deep::set_stage_cap(self.rule_b_unbounded_stage_cap);
+        tsume_solver::rule_b_deep::set_pump(self.rule_b_unbounded_pump);
+        tsume_solver::rule_b_deep::set_lazy_drops(self.rule_b_unbounded_lazy_drops);
+        tsume_solver::rule_b_deep::set_lazy_promo(self.lazy_promo());
+        tsume_solver::rule_b_deep::set_lazy_ties(!self.no_rule_b_unbounded_lazy_ties);
+        tsume_solver::rule_b_deep::set_lazy_fallback(self.lazy_fallback());
+        let (pass, nodes) = self.unbounded_first();
+        tsume_solver::rule_b_deep::set_unbounded_first(pass, nodes);
+        tsume_solver::rule_b_oracle::set_oracle(self.oracle());
+        tsume_solver::rule_b_deep::set_enumerate(self.rule_b_enumerate && self.oracle().is_some());
+        tsume_solver::rule_b_deep::set_enumerate_budgets(
+            self.rule_b_enumerate_oracle_nodes,
+            self.rule_b_enumerate_reproof_nodes,
+        );
+        tsume_solver::uchifuzume::set_emit(self.emit_uchifuzume);
+        tsume_solver::rule_b_trees::set_trees(if self.rule_b_emit_proof_trees {
+            self.rule_b_proof_tree_nodes.max(1)
+        } else {
+            0
+        });
     }
 
     /// A solver with these options.
@@ -883,6 +1560,108 @@ impl PositionParallel {
 /// `stats.nodesProof`) count every thread's expansions and whether a budget
 /// suffices may depend on the threads; verdicts never.
 pub(crate) const PDFPN_TAG: &str = "+pdfpn";
+
+// The solver-id tag of `--rule-b-unbounded-split` (rule B's expensive
+// unbounded rungs asked split into jobs: other verdicts than the one-prover
+// ladder's where a budget runs out, certified all the same).  Not one of
+// the catalogue's refused rule-B variants (`tools/catalog/record.py`
+// `RULE_B_VARIANT_RE` takes `+ub<digits>` only).
+pub(crate) const SPLIT_TAG: &str = "+ubs";
+
+/// The solver-id tag of `--rule-b-unbounded-split-share` (after `+ubs`):
+/// `+ubsh`, which `RULE_B_VARIANT_RE` does not take either.
+pub(crate) const SHARE_TAG: &str = "h";
+
+/// The solver-id tag of `--rule-b-unbounded-parallel` (without the split).
+pub(crate) const PARALLEL_TAG: &str = "+ubp";
+
+/// The solver-id tag of `--rule-b-unbounded-rung-major`.
+pub(crate) const RUNG_MAJOR_TAG: &str = "+ubr";
+
+/// Test-only: the default of `--rule-b-deep-cap` for the test suites of other
+/// rules, so that the gates they call do not pay rule B's deep question (`1`:
+/// only the alternative mates within the gate's own bound count, the graph's
+/// own; the cap is at least 1).  An explicit `--rule-b-deep-cap` wins.  Real
+/// runs leave it unset; the records carry `+bd<N>` when it is set.
+pub(crate) const RULE_B_TEST_CAP_ENV: &str = "TSUME_RULE_B_DEEP_CAP_FOR_TESTS";
+
+/// The solver id's tag of rule B's bounded variant (`--rule-b-bounded`, or
+/// [`RULE_B_TEST_CAP_ENV`]).
+pub(crate) const BOUNDED_TAG: &str = "+bb";
+
+/// The cap [`RULE_B_TEST_CAP_ENV`] sets (at least 1), if it is set to one
+/// ([`parse_rule_b_test_cap`]).
+pub(crate) fn rule_b_test_cap() -> Option<u32> {
+    std::env::var(RULE_B_TEST_CAP_ENV)
+        .ok()
+        .and_then(|text| parse_rule_b_test_cap(&text))
+}
+
+/// The value of [`RULE_B_TEST_CAP_ENV`], read exactly as the TypeScript
+/// solver reads it: ASCII whitespace around it is ignored; then it must be
+/// ASCII digits only (no sign, no point, no exponent, no `0x`) of at most
+/// `u32::MAX`, and `0` reads as 1.  Anything else -- empty, `"1.0"`, `"abc"`,
+/// `"-1"`, `"+5"`, too large -- is `None`: the default cap
+/// ([`tsume_solver::rule_b_deep::RULE_B_DEEP_CAP`], 45) and no `+bd<N>` tag.
+pub(crate) fn parse_rule_b_test_cap(text: &str) -> Option<u32> {
+    let text = text.trim_matches(|c: char| c.is_ascii_whitespace());
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok().map(|cap| cap.max(1))
+}
+
+#[cfg(test)]
+mod rule_b_test_cap_tests {
+    use super::parse_rule_b_test_cap;
+
+    /// The same table as the TypeScript solver's test of this variable.
+    #[test]
+    fn the_test_cap_variable_parses_as_in_typescript() {
+        let cases: [(&str, Option<u32>); 16] = [
+            ("", None),
+            ("   ", None),
+            ("1.0", None),
+            ("abc", None),
+            ("-1", None),
+            ("+5", None),
+            ("1e1", None),
+            ("0x10", None),
+            ("4294967296", None),
+            ("5abc", None),
+            ("0", Some(1)),
+            ("1", Some(1)),
+            (" 7 ", Some(7)),
+            ("\t9\n", Some(9)),
+            ("045", Some(45)),
+            ("4294967295", Some(4294967295)),
+        ];
+        for (text, want) in cases {
+            assert_eq!(parse_rule_b_test_cap(text), want, "{text:?}");
+        }
+    }
+}
+
+/// For the commands without `--rule-b-deep-cap` (`extend`, `distill`): applies
+/// [`RULE_B_TEST_CAP_ENV`] to every gate from now on, bounded, and tags the
+/// records (`+bd<N>` when it differs from the default, and `+bb`), as the
+/// flags do elsewhere.
+pub(crate) fn apply_rule_b_test_cap(
+    records: Option<(RecordFiles, RecordContext)>,
+) -> Option<(RecordFiles, RecordContext)> {
+    let Some(cap) = rule_b_test_cap() else {
+        return records;
+    };
+    tsume_solver::rule_b_deep::set_deep_cap(cap);
+    tsume_solver::rule_b_deep::set_strict(false);
+    records.map(|(path, mut ctx)| {
+        if cap != tsume_solver::rule_b_deep::RULE_B_DEEP_CAP {
+            ctx.solver_id.push_str(&format!("+bd{cap}"));
+        }
+        ctx.solver_id.push_str(BOUNDED_TAG);
+        (path, ctx)
+    })
+}
 
 #[derive(Args, Clone, Copy)]
 pub(crate) struct Parallel {
@@ -1022,5 +1801,108 @@ mod cli_surface {
             "the CLI surface changed; update the CLI notes and \
              rewrite the fixture with TSUME_UPDATE_CLI_SURFACE=1:\n{actual}"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PositionParallel;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Probe {
+        #[command(flatten)]
+        p: PositionParallel,
+    }
+
+    fn parse(args: &[&str]) -> PositionParallel {
+        let mut argv = vec!["probe"];
+        argv.extend_from_slice(args);
+        Probe::try_parse_from(argv).unwrap().p
+    }
+
+    /// `--rule-b-unbounded-memory-gb` given wins over the machine's default;
+    /// without it, the default is `sysmem::default_memory_gb` of what the OS
+    /// reports.
+    #[test]
+    fn an_explicit_memory_bound_wins_over_the_machines_default() {
+        for threads in [1, 16, 128] {
+            assert_eq!(
+                parse(&["--rule-b-unbounded-memory-gb", "7"]).unbounded_memory_gb(threads),
+                7
+            );
+            assert_eq!(
+                parse(&["--rule-b-unbounded-memory-gb", "0"]).unbounded_memory_gb(threads),
+                0
+            );
+            // An explicit bound above what the threads hold is kept.
+            assert_eq!(
+                parse(&["--rule-b-unbounded-memory-gb", "900"]).unbounded_memory_gb(threads),
+                900
+            );
+        }
+        let none = parse(&[]);
+        assert_eq!(none.rule_b_unbounded_memory_gb, None);
+        for threads in [1, 16, 128] {
+            let gb = none.unbounded_memory_gb(threads);
+            assert!(gb >= tsume_solver::sysmem::MIN_GB, "{gb}");
+            let most = threads as u64 * tsume_solver::sysmem::PROVER_MAX_GB;
+            assert!(
+                gb <= most.max(tsume_solver::sysmem::MIN_GB),
+                "{threads}: {gb}"
+            );
+        }
+    }
+
+    /// The lazy flags' defaults (v2 + promotions) and the ways to
+    /// turn each off.
+    #[test]
+    fn the_lazy_flags_default_on_and_turn_off() {
+        let d = parse(&[]);
+        assert_eq!((d.rule_b_unbounded_lazy_drops, d.lazy_promo()), (2, 2));
+        assert!(!d.no_rule_b_unbounded_lazy_ties);
+        let f = d.lazy_fallback();
+        assert_eq!((f.pn, f.nodes, f.depth), (0, 0, 10));
+        for (args, drops) in [
+            (&["--rule-b-unbounded-lazy-drops=0"][..], 0),
+            (&["--rule-b-unbounded-lazy-drops"][..], 1),
+            (&["--rule-b-unbounded-lazy-drops=2"][..], 2),
+        ] {
+            assert_eq!(parse(args).rule_b_unbounded_lazy_drops, drops, "{args:?}");
+        }
+        assert!(Probe::try_parse_from(["probe", "--rule-b-unbounded-lazy-drops=3"]).is_err());
+        for (args, promo) in [
+            (&["--no-rule-b-unbounded-lazy-promo"][..], 0),
+            (&["--rule-b-unbounded-lazy-promo"][..], 1),
+            (&["--rule-b-unbounded-lazy-promo=0"][..], 0),
+            (&["--rule-b-unbounded-lazy-promo=2"][..], 2),
+            // The later of the two flags wins.
+            (
+                &[
+                    "--no-rule-b-unbounded-lazy-promo",
+                    "--rule-b-unbounded-lazy-promo",
+                ][..],
+                1,
+            ),
+            (
+                &[
+                    "--rule-b-unbounded-lazy-promo=1",
+                    "--no-rule-b-unbounded-lazy-promo",
+                ][..],
+                0,
+            ),
+        ] {
+            assert_eq!(parse(args).lazy_promo(), promo, "{args:?}");
+        }
+        assert!(Probe::try_parse_from(["probe", "--rule-b-unbounded-lazy-promo=3"]).is_err());
+        assert!(parse(&["--no-rule-b-unbounded-lazy-ties"]).no_rule_b_unbounded_lazy_ties);
+        let f = parse(&[
+            "--rule-b-unbounded-lazy-fallback-depth",
+            "0",
+            "--rule-b-unbounded-lazy-fallback-pn",
+            "4",
+        ])
+        .lazy_fallback();
+        assert_eq!((f.pn, f.depth), (4, 0));
     }
 }

@@ -113,10 +113,10 @@
 use crate::canonical::{piece_label, remove_board_piece_to_defender};
 use crate::exact::{
     attacker_king_square, correct_moves, designated_main_line, exact_validate_with_rules,
-    main_line_key, main_line_paths, root_merged_twin, without_attacker_king, TsumeRules,
+    main_line_key, main_line_paths, root_counts_as_one, without_attacker_king, TsumeRules,
     MAIN_LINE_PATHS_CAP,
 };
-use crate::inert::{analyze_inert_pieces_counted, InertReport, RULE_G_BUDGET_EXHAUSTED};
+use crate::inert::{analyze_inert_pieces_at, InertReport, RULE_G_BUDGET_EXHAUSTED};
 use crate::jsonl::{InertPiece, RemovedPiece};
 use crate::piece::{ptype, EMPTY, HAND_PIECES, PIECE_LETTERS, PT_K};
 use crate::position::Position;

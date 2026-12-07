@@ -54,6 +54,14 @@ pub fn joined_thread_cpu_seconds<T>(handle: &std::thread::JoinHandle<T>) -> Opti
     platform::joined_thread_cpu_seconds(handle)
 }
 
+/// User + kernel CPU seconds a child process (still running) consumed so
+/// far: rule B's external oracle ([`crate::rule_b_oracle`]), charged to the
+/// record that asked it.  `GetProcessTimes` on Windows, `/proc/<pid>/stat` on
+/// Linux (at 100 ticks a second); `None` elsewhere.
+pub fn child_cpu_seconds(child: &std::process::Child) -> Option<f64> {
+    platform::child_cpu_seconds(child)
+}
+
 #[cfg(windows)]
 mod platform {
     /// `FILETIME`: 100-nanosecond ticks, split in two halves because the struct
@@ -114,6 +122,26 @@ mod platform {
     pub fn joined_thread_cpu_seconds<T>(handle: &std::thread::JoinHandle<T>) -> Option<f64> {
         use std::os::windows::io::AsRawHandle;
         thread_times(handle.as_raw_handle())
+    }
+
+    pub fn child_cpu_seconds(child: &std::process::Child) -> Option<f64> {
+        use std::os::windows::io::AsRawHandle;
+        let mut creation = FileTime::default();
+        let mut exit = FileTime::default();
+        let mut kernel = FileTime::default();
+        let mut user = FileTime::default();
+        // SAFETY: the handle of a `Child` we own (full access) is valid for
+        // the call, and the four out parameters are live, aligned `FILETIME`s.
+        let ok = unsafe {
+            GetProcessTimes(
+                child.as_raw_handle(),
+                &mut creation,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        (ok != 0).then(|| kernel.seconds() + user.seconds())
     }
 
     pub fn process_cpu_seconds() -> Option<f64> {
@@ -230,6 +258,23 @@ mod platform {
         None
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn child_cpu_seconds(child: &std::process::Child) -> Option<f64> {
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", child.id())).ok()?;
+        // Fields after the command (which may hold spaces) end with ')'.
+        let rest = &stat[stat.rfind(')')? + 1..];
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        // utime and stime are fields 14 and 15 of the whole line (11 and 12 here).
+        let utime: f64 = fields.get(11)?.parse().ok()?;
+        let stime: f64 = fields.get(12)?.parse().ok()?;
+        Some((utime + stime) / 100.0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn child_cpu_seconds(_child: &std::process::Child) -> Option<f64> {
+        None
+    }
+
     pub fn process_cpu_seconds() -> Option<f64> {
         let mut usage = RUsage::default();
         // SAFETY: `usage` is a live, correctly aligned buffer at least as large as
@@ -250,6 +295,10 @@ mod platform {
     }
 
     pub fn joined_thread_cpu_seconds<T>(_handle: &std::thread::JoinHandle<T>) -> Option<f64> {
+        None
+    }
+
+    pub fn child_cpu_seconds(_child: &std::process::Child) -> Option<f64> {
         None
     }
 }

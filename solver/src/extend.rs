@@ -1203,6 +1203,12 @@ fn probe_rejection(record: &mut PipelineRecord, reasons: Vec<String>) -> SolveSt
         nodes: 0,
         main_line: Vec::new(),
         leftover_hand: 0,
+        rule_b_wrong_checks: None,
+        rule_b_proof_trees: None,
+        rule_b_certificates: Vec::new(),
+        uchifuzume: None,
+        uchifuzume_cpu_ms: None,
+        yozume_list: None,
     }
 }
 

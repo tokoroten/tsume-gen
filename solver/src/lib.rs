@@ -55,6 +55,7 @@
 //! [`generate::MovePolicy`] interface; mining and distillation are built on
 //! [`solver::Solver`] and [`reduce::reduce`].
 
+pub mod assume;
 pub mod bitboard;
 pub mod canonical;
 pub mod catalog_record;
@@ -86,16 +87,22 @@ pub mod quality;
 pub mod record_clock;
 pub mod reduce;
 pub mod rng;
+pub mod rule_b_deep;
+pub mod rule_b_oracle;
 pub mod rule_b_probe;
+pub mod rule_b_trees;
 pub mod schedule;
 pub mod sfen;
 pub mod solver;
 pub mod stages;
 pub mod stored_paths;
 pub mod strict_material;
+pub mod sysmem;
+pub mod uchifuzume;
 pub mod unmove;
 pub mod util;
 pub mod validate;
+pub mod yozume_list;
 pub mod zobrist;
 
 pub use movegen::{gives_check, legal_moves, legal_moves_sorted, perft};

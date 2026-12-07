@@ -586,6 +586,32 @@ pub struct SolveStageReport {
     pub main_line: Vec<String>,
     /// Pieces left in the attacker's hand at the end of `main_line`.
     pub leftover_hand: usize,
+    /// Rule B's longer alternatives (`PIPELINE_VERSION` 0.18.0,
+    /// [`crate::rule_b_deep::RuleBDeep::to_json`]), when the gate asked them:
+    /// `solve` writes it as `extra.ruleBWrongChecks`, the catalogue record as
+    /// `judgement.rejudge.ruleBWrongChecks`.  On the report, not on the
+    /// `Solution` (whose bytes are the TypeScript stage's).  Measurement only.
+    pub rule_b_wrong_checks: Option<serde_json::Value>,
+    /// The unbounded prover's certificates behind `rule_b_wrong_checks`
+    /// ([`crate::rule_b_deep::RuleBDeep::certificates_json`]): `solve
+    /// --emit-certificates` writes them, nothing else does.
+    pub rule_b_certificates: Vec<serde_json::Value>,
+    /// With `--rule-b-emit-proof-trees` ([`crate::rule_b_trees`]): `solve`
+    /// writes it as `extra.ruleBProofTrees`, the catalogue record as
+    /// `judgement.rejudge.ruleBProofTrees`.  Measurement only.
+    pub rule_b_proof_trees: Option<serde_json::Value>,
+    /// With `--emit-uchifuzume` ([`crate::uchifuzume::routes`]): `solve`
+    /// writes it as `extra.uchifuzume`, the catalogue record as
+    /// `judgement.rejudge.uchifuzume`.  Measurement only.
+    pub uchifuzume: Option<serde_json::Value>,
+    /// The thread CPU milliseconds of [`crate::uchifuzume::routes`] (the
+    /// record's `judgement.uchifuzumeCpuMs`; never in `solve`'s output).
+    pub uchifuzume_cpu_ms: Option<u64>,
+    /// The yozume list ([`crate::yozume_list`], `defects.yozume.list` of the
+    /// catalogue record): built only while [`crate::catalog_record::capture_on`]
+    /// (`--emit-record`), from the gate's graph, main line and rule B's longer
+    /// alternatives.  Measurement only; never in `solve`'s output.
+    pub yozume_list: Option<serde_json::Value>,
 }
 
 /// Solver v3 item 1 in the publishing gate
@@ -657,8 +683,40 @@ pub fn solve_stage_reported(
     Ok(report)
 }
 
-/// The publishing gate of [`solve_stage_reported`].
+/// The publishing gate of [`solve_stage_reported`].  A fact the gate relies
+/// on that failed anywhere in it (`crate::assume`: the gate, rule B's
+/// questions, the uchifuzume routes, the counts of the solution) makes the
+/// record a budget-out with no solution.
 fn solve_stage_gate(
+    record: &mut PipelineRecord,
+    options: &SolveStageOptions,
+    solver: &mut Solver,
+) -> Result<SolveStageReport> {
+    let seen = crate::assume::violations();
+    let report = solve_stage_gate_checked(record, options, solver)?;
+    if crate::assume::violations() == seen || !report.solved {
+        return Ok(report);
+    }
+    let reasons: Vec<String> = crate::reduce::budget_out_validation(
+        &parse_sfen(record.normalized_sfen.as_deref().unwrap_or_default())?,
+        options.max_ply,
+        0,
+    )
+    .reasons;
+    record.solution = None;
+    record.rejection = Some(Rejection {
+        stage: "solve".to_string(),
+        reasons: reasons.clone(),
+        inert_pieces: None,
+    });
+    Ok(SolveStageReport {
+        solved: true,
+        reasons,
+        ..SolveStageReport::default()
+    })
+}
+
+fn solve_stage_gate_checked(
     record: &mut PipelineRecord,
     options: &SolveStageOptions,
     solver: &mut Solver,
@@ -754,6 +812,52 @@ fn solve_stage_gate(
         report.main_line = line.moves.iter().map(|usi| usi.to_string()).collect();
         report.leftover_hand = line.leftover_hand;
     }
+    report.rule_b_wrong_checks = exact
+        .rule_b_deep
+        .as_ref()
+        .map(crate::rule_b_deep::RuleBDeep::to_json);
+    report.rule_b_certificates = exact
+        .rule_b_deep
+        .as_ref()
+        .map(crate::rule_b_deep::RuleBDeep::certificates_json)
+        .unwrap_or_default();
+    report.rule_b_proof_trees = exact
+        .rule_b_deep
+        .as_ref()
+        .and_then(crate::rule_b_deep::RuleBDeep::trees_json);
+    if crate::catalog_record::capture_on() {
+        if let (Some(graph), Some(line)) = (exact.result.graph.as_ref(), exact.main_line.as_ref()) {
+            report.yozume_list = crate::yozume_list::build(
+                graph,
+                exact.result.attacker,
+                &line.moves,
+                exact.rule_b_deep.as_ref(),
+                &exact.reasons,
+            );
+        }
+    }
+    if crate::uchifuzume::emit() {
+        if let (Some(graph), Some(line), Some(mate_ply)) = (
+            exact.result.graph.as_ref(),
+            exact.main_line.as_ref(),
+            exact.result.distance,
+        ) {
+            let before = crate::cpu::thread_cpu_seconds();
+            report.uchifuzume = Some(
+                crate::uchifuzume::routes(
+                    graph,
+                    exact.result.attacker,
+                    options.max_ply,
+                    mate_ply,
+                    &line.moves,
+                )
+                .to_json(),
+            );
+            report.uchifuzume_cpu_ms = before
+                .zip(crate::cpu::thread_cpu_seconds())
+                .map(|(b, a)| ((a - b).max(0.0) * 1000.0).round() as u64);
+        }
+    }
     let (Some(distance), Some(first_move), true) =
         (exact.result.distance, exact.first_move, exact.accepted)
     else {
@@ -847,6 +951,9 @@ fn published_solution(
             .main_line
             .as_ref()
             .map_or(0, |line| line.captured_promo_alt_nodes as u64),
+        distant_drops: exact.main_line.as_ref().map_or_else(Vec::new, |line| {
+            line.distant_drops.iter().map(Into::into).collect()
+        }),
         // Only the runtime-relevant subgraph is persisted; features above were
         // extracted from the complete search graph.
         graph: pruned_graph_to_json(&pruned),
