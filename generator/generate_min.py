@@ -5,7 +5,7 @@
 One self-contained file: the model definition, weight loading, the condition
 inputs, the 24-round unmasking decode and the output as SFEN plus the first
 three moves of the main line the model proposes.  It needs only torch,
-safetensors and (for downloading) huggingface_hub.
+numpy, safetensors and (for downloading) huggingface_hub.
 
     python generator/generate_min.py --model branch-rl-large --ply 5 --count 8 --seed 1
     python generator/generate_min.py --model sft-small --ply 9 --defenders 6+ --plain

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this repository, the weights or the dataset, please cite the paper below."
+title: "tsume-gen: generating tsume shogi problems by filling the board and the solution together"
+type: software
+authors:
+  - family-names: Nakayama
+    given-names: Shinta
+repository-code: "https://github.com/tokoroten/tsume-gen"
+license: MIT
+preferred-citation:
+  type: conference-paper
+  title: "盤面と正解手順を同時に生成する詰将棋の自動作問：MaskGIT と厳密ソルバによる強化学習"
+  authors:
+    - family-names: Nakayama
+      given-names: Shinta
+  collection-title: "Proceedings of the 68th Programming Symposium (IPSJ)"
+  year: 2027

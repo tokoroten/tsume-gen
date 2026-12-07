@@ -12,9 +12,11 @@ Section 1 explains the parts, sections 2–5 get everything running with a check
 
 ## 1. What is here
 
+Each folder has a short README.md.
+
 - `solver/`: a Rust command-line program, `tsume-solver`. It searches for forced mates exactly and judges a position against the usual rules of tsume shogi (Japanese chess mate problems).
 - `generator/generate_min.py`: one PyTorch file that runs the trained generator, a MaskGIT model. It fills in a board, the attacker's pieces in hand and the first three moves of the solution. There is no training code.
-- `training/restore_m17.py`: rebuilds the pre-training data files from the Hugging Face dataset `tokoroten-jp/tsume-gen-m17-pretraining` (packages in `requirements-training.txt`; run with `--check` to compare SHA-256). Only needed to study or reuse the training data.
+- `training/restore_m17.py`: rebuilds the pre-training data files from the Hugging Face dataset `tokoroten-jp/tsume-gen-m17-pretraining` (packages in `training/requirements.txt`; run with `--check` to compare SHA-256). Only needed to study or reuse the training data.
 - `examples/generate_and_judge.py`: the end-to-end script. It downloads weights, generates positions and judges each one with the solver.
 - The weights are not in this repository. They are downloaded at run time from the public Hugging Face repository `tokoroten-jp/tsume-gen`. The models are:
   - `branch-rl-large`: the default, the main weights of the paper.
@@ -68,8 +70,8 @@ Expected:
 cargo test --release --lib
 ```
 
-Expected: every test passes (about 60; the exact count depends on the OS, because some tests run on Windows or Linux only).
-- Plain `cargo test --release` also passes (it adds the command-line tests); `--lib` is the faster one.
+Expected: every test passes (about 64; the exact count depends on the OS, because some tests run on Windows or Linux only).
+- Plain `cargo test --release` also passes (it adds 8 tests of the command line, among them a snapshot of every command's options); `--lib` is the faster one.
 - Then go back to the repository root (`cd ..`). The rest of this file runs from there.
 
 ## 4. Set up Python
@@ -125,7 +127,7 @@ Every position gets one verdict:
 
 | Verdict | Meaning |
 | --- | --- |
-| `sound` | A valid problem. It mates, it has no alternative solution (余詰), no attacker piece is left in hand, every piece takes part, and no piece can be removed. |
+| `sound` | A valid problem. It mates, it has no alternative solution (余詰), no attacker piece is left in hand, every piece takes part, and no piece can be removed. Known limit: an alternative that mates only in more plies than the rest of the main line is not counted (README, "Status"). |
 | `reducible` | It mates, but a piece can be removed and the problem still works. The reason names the piece. |
 | `mate` | It passed the mate and rule checks, but the removable-piece check was skipped (`--skip-reduce`). Not a confirmed `sound` problem. |
 | `rejected` | It breaks a rule, or does not mate within the bound. The reasons say why. |

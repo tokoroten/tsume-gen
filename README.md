@@ -17,8 +17,8 @@ Code for a deep-learning generator of tsume shogi (Japanese chess mate problems)
 | Generator weights (small, medium and large after pre-training; the large one after 2,000 steps of RL with the solver's verdict as the reward) | <https://huggingface.co/tokoroten-jp/tsume-gen> | released |
 | Solver | `solver/` in this repository | released |
 | Python sample that runs the generator | `examples/` in this repository | released |
-| Training code (pre-training and RL) | this repository | to be added |
-| Mass-production pipeline (generation, judging, reduction, repair by adding a defender piece) | this repository | to be added |
+| Training code (pre-training and RL) | this repository | not yet released (see [Status](#status)) |
+| Mass-production pipeline (generation, judging, reduction, repair by adding a defender piece) | this repository | not yet released (see [Status](#status)) |
 | The paper itself (PDF and figures) | [`paper/`](paper/README.md) in this repository | released |
 | Problem generation in the browser | <https://tsume.quest/generate> | live (not part of this repository) |
 
@@ -27,12 +27,14 @@ Code for a deep-learning generator of tsume shogi (Japanese chess mate problems)
 | Path | What it is |
 | --- | --- |
 | [`solver/`](solver/README.md) | The Rust tsume solver (crate `tsume-solver`): exact forced-mate search, the composition rules, and the JSON-lines stages `validate`, `solve` and `reduce` that judge a diagram. The subcommands that built diagrams of the dataset (`distill`, `extend`, `mine`) are part of the solver and are included. |
-| [`generator/generate_min.py`](generator/generate_min.py) | The generator's inference code (PyTorch) in one file: the model, weight loading, the condition inputs, the unmasking decode and the output as SFEN plus the first three moves of the main line. It also runs on its own (`python generator/generate_min.py --help`). No training code. |
-| [`examples/generate_and_judge.py`](examples/generate_and_judge.py) | The sample: download weights from Hugging Face, generate diagrams, judge them with the solver. |
+| [`generator/`](generator/README.md) | `generate_min.py`: the generator's inference code (PyTorch) in one file: the model, weight loading, the condition inputs, the unmasking decode and the output as SFEN plus the first three moves of the main line. It also runs on its own (`python generator/generate_min.py --help`). No training code. |
+| [`examples/`](examples/README.md) | `generate_and_judge.py`: the sample: download weights from Hugging Face, generate diagrams, judge them with the solver. |
 | [`paper/`](paper/README.md) | The paper (PDF, Japanese) and its figures. Copyright IPSJ; not under the MIT License. |
 | [`requirements.txt`](requirements.txt) | Python packages for `generator/` and the sample. |
-| [`training/restore_m17.py`](training/restore_m17.py) | Rebuilds the pre-training data files from tokoroten-jp/tsume-gen-m17-pretraining, byte for byte (packages in [`requirements-training.txt`](requirements-training.txt)). |
+| [`training/`](training/README.md) | `restore_m17.py`: rebuilds the pre-training data files from tokoroten-jp/tsume-gen-m17-pretraining, byte for byte (its packages in `training/requirements.txt`). The training code itself is not released yet. |
 | [`LICENSE`](LICENSE) | MIT. |
+| [`CITATION.cff`](CITATION.cff) | How to cite (GitHub's "Cite this repository"). |
+| [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | Setup and checks written for AI coding agents. |
 
 ## Usage
 
@@ -103,8 +105,8 @@ On x86_64 the build targets x86-64-v3 (AVX2, BMI2; `solver/.cargo/config.toml`, 
 | --- | --- | --- |
 | `no_forced_mate_within_bound` | `rejected` | No forced mate within `--max-ply`. |
 | `defense_coverage_incomplete` | `rejected` | The search could not show a mate against every defence; it comes with `no_forced_mate_within_bound` and similar. |
-| `first_move_not_unique` | `rejected` | More than one first move mates in the minimum number of moves (rule B, at the first move). |
-| `yozume_in_main_line` | `rejected` | Later on the main line an attacker move has an alternative (余詰, rule B). |
+| `first_move_not_unique` | `rejected` | More than one first move mates in the minimum number of moves (rule B, at the first move; a first move that mates only in more plies is not counted, see [Status](#status)). |
+| `yozume_in_main_line` | `rejected` | Later on the main line an attacker move has an alternative that mates within the plies left (余詰, rule B). |
 | `koma_amari` | `rejected` | An attacker piece is left in hand at the end (駒余り, rule C). |
 | `inert_attacker_piece`, `inert_defender_piece` | `rejected` | A piece on the board takes no part (rule G). |
 | `rule_d_removable:<side><piece>@<square>` | `reducible` | A piece can be removed and the problem still works (rule D), e.g. `rule_d_removable:b+P@3g` (black's promoted pawn on 3g). Several are separated by commas. |
@@ -245,8 +247,15 @@ If you use this repository, the weights or the dataset, please cite the paper:
 
 If you use only the dataset, you may instead cite it as in the CITATION.cff on the dataset page.
 
-## Planned
+## Status
 
+As of 2026-12-07.
+
+**Known issue: rule B does not count longer alternative mates.** The solver here (1.8.0, the rules of pipeline 0.17.0, the ones the paper's numbers use) counts another check as an alternative solution (yozume) only when it mates within the plies left on the main line. The usual tsume convention also counts an alternative that mates in more plies. A diagram this solver calls `sound` may therefore still have a longer alternative mate, and so may the dataset's v5 (its card says the same under "Known issue"). The rule is being corrected so that an alternative mate of any length counts as yozume, except at the final move; every sound row of the dataset is being judged again, and the corrected verdicts come with the dataset's v6.
+
+Planned:
+
+- The corrected judge for rule B (above), with the dataset's v6.
 - Training code: extracting training examples from the dataset, pre-training, RL.
 - Mass-production pipeline: generation, solver judging, board reduction, and repair of yozume by adding a defender piece.
-- The full version of the paper (arXiv).
+- The full version of the paper (arXiv), and the page numbers of the proceedings in [`paper/README.md`](paper/README.md).

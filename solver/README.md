@@ -45,8 +45,45 @@ also read bare SFEN lines; those need `--origin <dataset-id>` and
 `--origin-class <class>`.  When you share diagrams, keep their origins (see
 the README, "Where the data comes from").
 
-`solve-sfen <sfen>` and `movegen <sfen>` are the one-position tools.  Output
-order never depends on `--threads`.
+## Rule B in this version: longer alternative mates are not counted
 
-*Draft (2026-11-13): the full documentation of the rules and the stages comes
-with a later release.*
+This is solver 1.8.0, which judges by the rules of pipeline 0.17.0 (the
+dataset's `rules_version` `strict-tsume-v7`), the rules the paper's numbers
+use.  Its rule B counts another check as an alternative solution only when it
+mates within the plies left on the main line.  The usual tsume convention also
+counts an alternative that mates in more plies as yozume, so a diagram this
+solver calls `sound` may still have such a longer alternative mate.  The
+dataset card of tokoroten-jp/generated-tsume-shogi describes the same issue
+(its "Known issue"): the rule is being corrected so that an alternative mate
+of any length counts, except at the final move, every sound row is being judged
+again, and the corrected verdicts come with the dataset's v6.  The corrected
+judge will be released here too.
+
+## Commands
+
+`tsume-solver --help` lists them, and `tsume-solver <command> --help` gives
+each one's options.
+
+| Command | What it does |
+| --- | --- |
+| `validate`, `solve`, `reduce` | The judging stages above (JSON lines in and out). |
+| `solve-sfen <sfen>` | Exhaustive search of one position, for short problems; prints the full result. Use the stages for long problems. |
+| `movegen <sfen>`, `perft` | Legal moves of a position; move-sequence counts (checks of the move generator). |
+| `probe` | Measurement only: a forced mate within `--max-ply` and its length, one small JSON object per input line. |
+| `distill`, `extend`, `mine` | Making diagrams: distil mating positions into strict tsume, the reverse method (two plies longer), random positions played out to a mate. |
+| `reduce-accepted` | Rule D over diagrams `distill` or `extend` already accepted. |
+| `main-line-paths`, `stored-main-line`, `rule-b-probe` | Reading stored solution graphs without solving, and a check of rule B's pre-filter. |
+
+Output order never depends on `--threads`.
+
+## Tests
+
+```bash
+cd solver
+cargo test --release --lib       # the unit tests (the faster run)
+cargo test --release             # also the binary's tests, e.g. the help-text snapshot
+```
+
+`tests/fixtures/cli-surface.txt` is a snapshot of every command's options; a
+test fails when the options change without it
+(`TSUME_UPDATE_CLI_SURFACE=1 cargo test --release` rewrites it).

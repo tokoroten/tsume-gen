@@ -17,8 +17,8 @@
 | 生成器の重み（小・中・大の事前学習と、大にソルバの判定を報酬とする強化学習 2,000 ステップ） | <https://huggingface.co/tokoroten-jp/tsume-gen> | 公開済み |
 | ソルバ | このリポジトリの `solver/` | 公開済み |
 | 生成器を動かす Python のサンプル | このリポジトリの `examples/` | 公開済み |
-| 生成器の学習のコード（事前学習・強化学習） | このリポジトリ | 今後足す |
-| 量産の仕組み（生成・判定・縮約・駒足しの流れ） | このリポジトリ | 今後足す |
+| 生成器の学習のコード（事前学習・強化学習） | このリポジトリ | 未公開（[現状](#現状)） |
+| 量産の仕組み（生成・判定・縮約・駒足しの流れ） | このリポジトリ | 未公開（[現状](#現状)） |
 | 論文そのもの（PDF と図） | このリポジトリの [`paper/`](paper/README.md) | 公開済み |
 | ブラウザでの作問 | <https://tsume.quest/generate> | 公開済み（このリポジトリの対象外） |
 
@@ -27,12 +27,14 @@
 | 置き場 | 中身 |
 | --- | --- |
 | [`solver/`](solver/README.md) | Rust の詰将棋ソルバ（crate `tsume-solver`）。厳密な詰み探索、作品の規約、図を判定する JSON Lines の段 `validate`・`solve`・`reduce`。データセットの図を作ったサブコマンド（`distill`・`extend`・`mine`）もソルバの一部として入っています。 |
-| [`generator/generate_min.py`](generator/generate_min.py) | 生成器の推論のコード（PyTorch）を 1 つのファイルにしたもの。モデル、重みの読み込み、条件の入力、マスクを外していく復号、SFEN と主線の最初の 3 手の出力。単独でも動きます（`python generator/generate_min.py --help`）。学習のコードは入っていません。 |
-| [`examples/generate_and_judge.py`](examples/generate_and_judge.py) | サンプル。Hugging Face から重みを取得し、図を生成し、ソルバで判定します。 |
+| [`generator/`](generator/README.md) | `generate_min.py`: 生成器の推論のコード（PyTorch）を 1 つのファイルにしたもの。モデル、重みの読み込み、条件の入力、マスクを外していく復号、SFEN と主線の最初の 3 手の出力。単独でも動きます（`python generator/generate_min.py --help`）。学習のコードは入っていません。 |
+| [`examples/`](examples/README.md) | `generate_and_judge.py`: サンプル。Hugging Face から重みを取得し、図を生成し、ソルバで判定します。 |
 | [`paper/`](paper/README.md) | 論文（PDF）と図。著作権は情報処理学会にあり、MIT ライセンスの対象外です。 |
 | [`requirements.txt`](requirements.txt) | `generator/` とサンプルが使う Python のパッケージ。 |
-| [`training/restore_m17.py`](training/restore_m17.py) | tokoroten-jp/tsume-gen-m17-pretraining から、事前学習に読ませたファイルをバイト単位で同じに作り直します（パッケージは [`requirements-training.txt`](requirements-training.txt)）。 |
+| [`training/`](training/README.md) | `restore_m17.py`: tokoroten-jp/tsume-gen-m17-pretraining から、事前学習に読ませたファイルをバイト単位で同じに作り直します（パッケージは `training/requirements.txt`）。学習のコードそのものはまだ公開していません。 |
 | [`LICENSE`](LICENSE) | MIT。 |
+| [`CITATION.cff`](CITATION.cff) | 引用の書き方（GitHub の「Cite this repository」）。 |
+| [`AGENTS.md`](AGENTS.md)・[`CLAUDE.md`](CLAUDE.md) | AI のコーディングエージェント向けの準備と確かめの手順（英語）。 |
 
 ## 使い方
 
@@ -103,8 +105,8 @@ x86_64 では x86-64-v3（AVX2・BMI2）向けにビルドします（`solver/.c
 | --- | --- | --- |
 | `no_forced_mate_within_bound` | `rejected` | `--max-ply` までに詰みが無い。 |
 | `defense_coverage_incomplete` | `rejected` | すべての応手に対する詰みを示せなかった。`no_forced_mate_within_bound` などと一緒に出ます。 |
-| `first_move_not_unique` | `rejected` | 最短で詰む初手が 2 つ以上ある（規約 B の初手）。 |
-| `yozume_in_main_line` | `rejected` | 主線の途中の攻方の手に別の詰め方がある（余詰、規約 B）。 |
+| `first_move_not_unique` | `rejected` | 最短で詰む初手が 2 つ以上ある（規約 B の初手。より長い手数でだけ詰む初手は数えません。[現状](#現状)を参照）。 |
+| `yozume_in_main_line` | `rejected` | 主線の途中の攻方の手に、残りの手数の中で詰む別の詰め方がある（余詰、規約 B）。 |
 | `koma_amari` | `rejected` | 詰んだときに攻方の持駒が余る（駒余り、規約 C）。 |
 | `inert_attacker_piece`・`inert_defender_piece` | `rejected` | 盤上に関与しない駒がある（規約 G）。 |
 | `rule_d_removable:<手番><駒>@<マス>` | `reducible` | 外しても問題が成り立つ駒がある（規約 D）。例: `rule_d_removable:b+P@3g`（先手の 3g のと金）。複数あるときはカンマで区切ります。 |
@@ -249,8 +251,15 @@ USI では `G*3a 2a3a 3b3a+ 4a3a S*2b 3a4a S*3b 4a3b 4d3c+ 3b4a 2b3a+ 4a3a 1c2b+
 
 データセットだけを使った場合は、データセットのページにある CITATION.cff の書き方でも構いません。
 
-## 今後
+## 現状
 
+2026-12-07 の時点です。
+
+**既知の問題: 規約 B は、正解より長い別の詰みを数えていません。** このリポジトリのソルバ（1.8.0、パイプライン 0.17.0 の規約。論文の数値もこの規約です）は、正解以外の王手を、主線の残りの手数の中で詰むときだけ余詰と判定します。慣習では、より長い手数で詰む別の詰みも余詰です。そのため、このソルバが `sound` とした図にも、長い別の詰みが残っていることがあります。データセットの v5 も同じです（データセットのページの「既知の問題」）。規約は、最終手を除き、何手で詰んでも余詰と数えるように改めているところで、データセットの完全作のすべての行を判定し直し、v6 で直します。
+
+今後:
+
+- 規約 B を直した判定（上記）。データセットの v6 と合わせて公開します。
 - 生成器の学習のコード（データセットからの学習例の抽出、事前学習、強化学習）。
 - 量産の仕組み（生成、ソルバでの判定、盤面縮約、余詰を消す駒足し）。
-- 論文の完全版（arXiv）。
+- 論文の完全版（arXiv）と、予稿集のページ番号（[`paper/README.md`](paper/README.md)）。
