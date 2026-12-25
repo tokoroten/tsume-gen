@@ -22,7 +22,7 @@ use super::*;
 ///
 /// `exact-probe` answers the same question with `exact::minimum_mate_validate`
 /// (rules off, so rule F is `keep` on both sides), which is what makes the two
-/// columns of the comparison in `reports/dfpn-verifier-2026-09-14.md` measure the
+/// columns of the comparison measure the
 /// same thing with the same harness.  `cpuSeconds` is the worker thread's own
 /// elapsed time for that position; the search never blocks, so it is CPU time, and
 /// the run's total process CPU is reported on stderr as the authoritative figure.
@@ -31,10 +31,10 @@ use super::*;
 /// ([`entry_probe`]: the root normalised as the publishing gate does, one budget
 /// per line shared by "mate within `--max-ply`?" and the climb 1, 3, ... that
 /// finds the length, the prober reset per line).  It is the RL entry since
-/// 2026-10-10 (`docs/experiments/ply13/README.md` §12).  Its `pv` is empty, and
+/// 2026-10-10.  Its `pv` is empty, and
 /// a budget cut while climbing is `UNKNOWN` with no length.
 ///
-/// Every row also carries `disproofKind` (owner request 2026-11-16; null
+/// Every row also carries `disproofKind` (null
 /// unless `DISPROVEN`): `"checksExhausted"` when the refutation holds at every
 /// bound (no deeper probe can find a mate), `"horizon"` otherwise (some
 /// checking line reached `--max-ply`; a deeper mate may exist).  It is a walk

@@ -1,4 +1,4 @@
-//! `extend`: the model-free reverse method (逆算法, owner policy "B").
+//! `extend`: the model-free reverse method (逆算法).
 //!
 //! One source puzzle of mate length `k` goes in; every 2-ply predecessor
 //! [`crate::unmove::grouped_predecessors`] finds comes out, each one put through
@@ -6,7 +6,7 @@
 //! at `max_ply = k + 2` with `target_mate_ply = k + 2` — so an emitted record is
 //! either a strict-valid `k + 2` puzzle or a rejection that names why.
 //!
-//! This is step 2 of `docs/research/learned-reverse-method.md` §9: the baseline a
+//! This is the baseline a
 //! learned proposer has to beat.  No model orders the candidates here; every one of
 //! them is solved.
 //!
@@ -15,13 +15,13 @@
 //! in it, and the transformation string `extend:unmove-2ply:<check>,<reply>` names
 //! the exact retraction.
 //!
-//! Origin provenance (`docs/legal-data.md` §3) travels the same way it does through
+//! Origin provenance travels the same way it does through
 //! `distill`: a candidate is a derivation with one input, so it *copies* its
 //! parent's `originClass`, `origins` and `rootSourceId` unchanged and appends one
 //! typed `provenance.lineage` entry naming the parent, this tool and
 //! [`EXTEND_VERSION`].  A puzzle reverse-extended from a YaneuraOu position
 //! therefore still states `"origins": ["yaneuraou-2020-12-25"]`, which is the
-//! condition the owner's 2026-09-13 decision attaches to using that data.  A parent
+//! condition attached to using that data.  A parent
 //! that states no origin produces no candidate at all: the set is never defaulted
 //! to `own`.
 //!
@@ -85,7 +85,7 @@ pub enum Emit {
     /// Every solved candidate, accepted or rejected.
     All,
     /// Enumerate only: one lean row per candidate, **no search at all**.  This is
-    /// the ranker's input (`tools/reverse-ranker/score.py`); nothing here decides
+    /// the ranker's input; nothing here decides
     /// acceptance, so no row is a puzzle and none carries a `solution`.
     Candidates,
 }
@@ -117,7 +117,7 @@ impl Emit {
 /// "score": s}`.  The file only *reorders* what the enumerator already produced —
 /// it can never introduce a candidate, and it never decides acceptance.  That
 /// stays with `exact_validate_with_rules`, so rules A–G hold whatever the model
-/// says (`docs/rules.md`).
+/// says.
 #[derive(Clone, Debug, Default)]
 pub struct ExtendOrder {
     /// Free-form model id written to `provenance.extra.ranker.id`, e.g. the
@@ -224,7 +224,7 @@ pub struct ExtendOptions {
 }
 
 /// `rejection.reasons` of a parent `extend` refuses because its own main line
-/// carries yozume (owner decision 2026-10-04, `docs/TODO.md` P8-016 rule 1:
+/// carries yozume (
 /// retrograde extension picks only yozume-free parents).  Opt-in under
 /// `--strict-rule-b` until `PIPELINE_VERSION` 0.12.0, always on since: rule B
 /// holds at every length, and a child keeps its parent's main-line yozume
@@ -586,7 +586,7 @@ pub struct ExtendOutput {
     pub records: Vec<PipelineRecord>,
     /// Lean candidate rows, under [`Emit::Candidates`] only.  One per enumerated
     /// candidate, in enumeration order, carrying exactly what
-    /// `tools/reverse-ranker/rrlib.py` reads.
+    /// the ranker reads.
     pub candidates: Vec<Value>,
     /// The candidates the gate judged and `--emit accepted` does not write
     /// (rejected ones), kept only while [`crate::catalog_record::capture_on`]
@@ -604,7 +604,7 @@ pub struct ExtendOutput {
 /// `source_max_ply`, produces nothing and is counted as skipped: there is no
 /// verified puzzle to retract from.  A record that states no origin is skipped for
 /// a different reason — there is a puzzle, but nothing derived from it could be
-/// published (`docs/legal-data.md` §3) — and under `--emit all` it produces one
+/// published — and under `--emit all` it produces one
 /// `missing_origin` rejection so the run says why.
 pub fn extend_record(
     solver: &mut Solver,
@@ -625,8 +625,7 @@ pub fn extend_record(
 ///
 /// That block is **not** a `provenance.lineage` entry: the ranker did not derive
 /// the puzzle, it only chose when to look at it, and the same puzzle comes out of
-/// the unranked run unchanged.  Lineage records derivations (`docs/legal-data.md`
-/// §3); an ordering heuristic is not one.
+/// the unranked run unchanged.  Lineage records derivations; an ordering heuristic is not one.
 pub fn extend_record_ordered(
     solver: &mut Solver,
     record: &PipelineRecord,
@@ -661,7 +660,7 @@ pub fn extend_record_probed(
             stats,
         });
     }
-    // `docs/legal-data.md` §3: every candidate inherits its source's origin set, so
+    // Provenance: every candidate inherits its source's origin set, so
     // a source that states no origin can produce no publishable candidate.  The
     // result is rejected, never defaulted to `own`; the reason is the string
     // `validate` and `distill` write for the same defect.  The check runs before the
@@ -693,7 +692,7 @@ pub fn extend_record_probed(
             stats,
         });
     };
-    // P8-016 rule 1: only a yozume-free parent is extended (opt-in under
+    // Only a yozume-free parent is extended (opt-in under
     // `--strict-rule-b` until 0.12.0, always since).  Measured at the parent's own
     // length and the gate's budget; a parent that cannot be measured is skipped
     // too (fail safe).  Under `--emit all` the refusal is written, as
@@ -814,7 +813,7 @@ pub fn extend_record_probed(
         }
         let group = &groups[index];
         let (check, reply, kind) = group.moves[0];
-        // `docs/legal-data.md` §3, exactly as `distill` does for a variant: the
+        // Provenance, exactly as `distill` does for a variant: the
         // copy carries the parent's `originClass`, `origins` and `rootSourceId`
         // — a derivation with one input copies the set — and this step
         // appends itself to the typed lineage.
@@ -966,7 +965,7 @@ pub fn extend_record_probed(
 ///
 /// `--emit candidates` writes exactly this; the solving path appends `accepted`,
 /// `matePly`, `nodes` and `reasons` to it.  One builder, so the two shapes cannot
-/// drift and `tools/reverse-ranker/rrlib.py` reads one set of names.
+/// drift and the ranker reads one set of names.
 fn candidate_block(
     parent_source_id: &str,
     source_ply: u32,
@@ -1047,14 +1046,14 @@ fn reduce_accepted(
 ) -> Result<Option<Vec<String>>> {
     let report = stages::reduce_accepted(
         out,
-        // Rule D's goal is no useless piece, not the fewest pieces (owner
-        // 2026-09-19): one greedy attempt plus the fixpoint sweep guarantees it.
+        // Rule D's goal is no useless piece, not the fewest pieces: one greedy attempt plus the
+        // fixpoint sweep guarantees it.
         ReduceOptions {
             attempts: 1,
             max_ply: target,
             node_budget: options.node_budget,
             until_fixpoint: true,
-            // P8-016 rule 4: the child was accepted under the gate's rules, so it
+            // The child was accepted under the gate's rules, so it
             // is yozume-free and stays so.
             rules: options.gate_rules(),
             ..ReduceOptions::default()
@@ -1093,7 +1092,7 @@ fn reduce_accepted(
 /// prober proves at the target bound and cannot prove two plies shorter, and for
 /// every probe that ran out of df-pn budget.
 ///
-/// Why this cannot change a verdict.  Rule F1 (`docs/rules.md`) is a statement
+/// Why this cannot change a verdict.  Rule F1 is a statement
 /// about a mate's *length*, never about its *existence* at a bound -- a defence
 /// node's outcome still requires EVERY legal reply, useless ones included, to be
 /// MATE -- and the prober applies F2 exactly as the exact solver does, so the
@@ -1272,7 +1271,7 @@ fn extend_provenance(
 /// derived positions — and both name the string `validate` writes for it, so an
 /// audit sees one reason for one cause wherever it is raised.
 ///
-/// `extend` refuses a yozume parent (P8-016) the same way, with
+/// `extend` refuses a yozume parent the same way, with
 /// [`PARENT_HAS_YOZUME`] or [`PARENT_YOZUME_UNKNOWN`].
 fn refused_source_record(record: &PipelineRecord, reason: &str) -> PipelineRecord {
     let mut out = record.refused("extend", vec![reason.to_string()]);

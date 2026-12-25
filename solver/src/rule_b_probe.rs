@@ -42,7 +42,7 @@
 //!    reads the replies' main-line candidates, which only the exact gate has.
 //!    Likewise for drops of one rook, bishop or lance (`distant_drop`, 0.19.0)
 //!    and, in a mate in one, for mating moves that all use one piece
-//!    (`same_piece`, 0.19.0, owner 2026-12-02, [`crate::exact::same_piece_moves`]).
+//!    (`same_piece`, 0.19.0, [`crate::exact::same_piece_moves`]).
 //! 2. With exactly one proven move `A`, `A` is *the* unique correct move (every
 //!    proven move is correct, and a passing diagram has only one).  If the
 //!    defender then has exactly **one** legal reply, that reply is in `R`: it is
@@ -146,7 +146,7 @@ pub enum Inconclusive {
     /// so the exact gate decides.
     DistantDrop,
     /// A mate in one whose two or more proven mating moves all use one piece
-    /// (`PIPELINE_VERSION` 0.19.0, owner decision 2026-12-02,
+    /// (`PIPELINE_VERSION` 0.19.0,
     /// [`crate::exact::same_piece_moves`]): rule B counts them as one correct
     /// move, so the exact gate decides.
     SamePiece,
@@ -407,8 +407,8 @@ fn scan_checks(
     // At the root of a target above 1, a check that mates at once makes the
     // diagram a mate in one (the exact gate: `target_mate_ply_changed`), whose
     // correct moves are exactly those checks: rule B reads them alone, so a
-    // mate in one by one piece is no reject here either (0.19.0; Codex review
-    // 2026-12-02).  One question at bound 0 per check settles it first.
+    // mate in one by one piece is no reject here either (0.19.0).  One question at bound 0 per
+    // check settles it first.
     if root && bound > 0 {
         let mut ones: Vec<Move> = Vec::new();
         for &m in checks {
@@ -484,7 +484,7 @@ fn scan_checks(
                             && matches!(m.piece, PT_R | PT_B | PT_L)
                     };
                     // In a mate in one (bound 0 at the root) every move of one
-                    // piece counts as one (0.19.0, owner 2026-12-02).
+                    // piece counts as one (0.19.0).
                     let one_piece = root
                         && bound == 0
                         && crate::exact::same_piece_moves(

@@ -589,7 +589,7 @@ mod tests {
 
     #[test]
     fn a_reducible_record_keeps_a_graph_whose_pi_holds_its_line() {
-        // owner 2026-11-11 10:0x (catalog_record::keeps_graph): the line must be a path of Π.
+        // `catalog_record::keeps_graph`: the line must be a path of Π.
         let graph = solved("9/9/9/9/9/5+B+R2/5G3/2G6/4k4 b - 1", 3);
         let json = pruned_graph_to_json(&prune_solver_graph(&graph));
         let attacker = graph.node(graph.root).unwrap().position().side;

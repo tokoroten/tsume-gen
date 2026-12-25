@@ -44,7 +44,7 @@ pub(crate) fn run_movegen(sfen: Option<String>, stdin: bool) -> Result<()> {
     Ok(())
 }
 
-/// The shape of `SolveResult` in `packages/solver`, for differential testing.
+/// The shape of `SolveResult` in the TypeScript solver, for differential testing.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SolveSfenOutput {
@@ -59,7 +59,7 @@ pub(crate) struct SolveSfenOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) graph: Option<SolverGraphJson>,
     /// `non_futile_node_count` of the search graph at the proven distance, for
-    /// `diff-solve.ts`; present only for a mate solved with a graph.
+    /// the differential test; present only for a mate solved with a graph.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) nodes_non_futile: Option<u64>,
 }
@@ -256,7 +256,7 @@ pub(crate) fn reduce_accepted_record(
             map.insert("reasons".to_string(), json!(reasons));
         }
     }
-    // The minimality certificate (owner 2026-10-22): an `unchanged` or
+    // The minimality certificate: an `unchanged` or
     // `reduced` record is minimal only when `verified` (a removal the reducer
     // refused for lack of budget leaves `unchanged` / fewer pieces off, and
     // says `unverified`).  Also in `reduction`; repeated here for the callers

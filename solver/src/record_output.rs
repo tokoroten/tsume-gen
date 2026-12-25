@@ -482,8 +482,8 @@ impl NegativesSink {
 /// `--reduce-budget-ladder` of `reduce` and `reduce-accepted`.
 #[derive(Args, Clone, Debug)]
 pub(crate) struct BudgetLadder {
-    // The ladder: owner 2026-10-15.  The top rung and no one-thread re-run:
-    // owner 2026-10-23.
+    // Most reductions have no mate: judge them on a small budget first and the rest on the top
+    // rung, on more threads.  What stays open is recorded as open, never re-run on one thread.
     /// Budget ladder of the reducer's checks: ascending node budgets,
     /// comma-separated, the last equal to `--node-budget`, e.g.
     /// `10000000,50000000`.  Every acceptance test and entry check runs on the

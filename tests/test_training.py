@@ -23,6 +23,7 @@ import generate_min as G  # noqa: E402
 import pretrain  # noqa: E402
 import rl  # noqa: E402
 import rl_decode as D  # noqa: E402
+import rl_m17  # noqa: E402
 import rl_reward as R  # noqa: E402
 import rl_update as U  # noqa: E402
 import rl_words as W  # noqa: E402
@@ -189,3 +190,65 @@ def test_two_rounds_of_rl(data, tmp_path, monkeypatch):
     model, meta = G.load_model(tmp_path / "rl" / "i02" / "weights")
     assert meta["rl"] == {"arm": "A", "seed": 1, "round": 2}
     assert len(rl.read_lines(tmp_path / "rl" / "i02" / "rows.jsonl")) == 16
+
+
+# ---- the previous generation
+
+def test_copies_share_a_weight_and_undecided_boards_are_left_out():
+    judged = [("a", 1), ("a", 1), ("b", 0), ("c", 0), ("d", None), ("e", 0), ("f", 0), ("g", 0)]
+    adv, weight = rl_m17.advantages(judged)
+    assert weight.tolist() == [0.5, 0.5, 1, 1, 0, 1, 1, 1]
+    assert np.allclose(adv, [1, 1, -0.2, -0.2, 0, -0.2, -0.2, -0.2])
+    assert abs((adv * weight).sum()) < 1e-6
+    assert not rl_m17.advantages([("a", 1)] + [("b", None)] * 7)[1].any()
+
+
+@pytest.fixture(scope="module")
+def m17(data, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("m17")
+    np.save(folder / "labels.npy", np.full((len(ROWS) * 6, 16), -1, np.int8))
+    train(data, folder, "--run", "sft-small", "--labels", folder / "labels.npy")
+    return folder
+
+
+def test_m17_groups_share_their_first_rounds(m17, monkeypatch):
+    model, _ = rl_m17.load(m17 / "final", torch.device("cpu"))
+    boards = rl_m17.generate(model.eval(), rl_m17.requests(8), rl_m17.GROUPS["mixed"], 1, 0, 3)
+    assert len(boards["tokens"]) == 4 * 8 * 8 and set(boards["ply"].tolist()) == {5, 7, 9, 11}
+    shared = boards["placed"] < boards["start"].unsqueeze(1)
+    first = torch.arange(len(shared)) // 8 * 8
+    assert torch.equal(boards["tokens"][shared], boards["tokens"][first][shared])
+    pick = torch.tensor([(i, r) for i in range(16) for r in range(int(boards["start"][i]), 24)])
+    ones = np.ones(len(shared), np.float32)
+    plain = rl_m17.log_probs                    # an untrained model places second kings: score them too
+    monkeypatch.setattr(rl_m17, "log_probs", lambda *args: plain(*args[:4], False))
+    objective, kl = rl_m17.ppo_terms(model, model, boards, ones, ones, pick, torch.device("cpu"))
+    slots = int((~shared[:16]).sum())           # at the weights that made the boards every ratio is 1
+    assert abs(float(objective) / slots - 1) < 1e-4 and abs(float(kl)) < 1e-4
+
+
+def test_m17_rl_goes_on_after_a_stop(data, m17, tmp_path, monkeypatch):
+    monkeypatch.setattr(rl_m17, "judge", lambda boards, solver, threads: [
+        (str(t), int(sum(t) % 3 == 0)) for t in boards["tokens"].tolist()])
+    monkeypatch.setattr(rl_m17, "SFT_BATCH", 64)
+
+    def go(out, cycles):
+        args = ["--rows", data / "rows.jsonl", "--labels", m17 / "labels.npy", "--base", m17 / "final", "--out", out,
+                "--cycles", cycles, "--groups-per-length", 5, "--device", "cpu", "--solver", __file__]
+        assert rl_m17.main([str(x) for x in args]) == 0
+        return out
+    whole, parts = go(tmp_path / "a", 2), go(tmp_path / "b", 1)
+    go(parts, 2)
+    for name in ("c0002", "c0002-ema"):
+        assert (whole / name / "model.safetensors").read_bytes() == (parts / name / "model.safetensors").read_bytes()
+    G.load_model(whole / "c0002-ema")
+
+
+@pytest.mark.skipif(not SOLVER.is_file(), reason="needs the built solver")
+def test_m17_reward_is_the_exact_length():
+    mate = G.diagram_tokens(ROWS[-1][0])
+    none = G.diagram_tokens("9/9/9/9/4k4/9/9/9/9 b G2r2b3g4s4n4l18p 1")
+    boards = {"tokens": torch.tensor([mate, mate, none]), "ply": torch.tensor([3, 5, 3])}
+    judged = rl_m17.judge(boards, SOLVER, 1)
+    assert judged[0][0] == judged[1][0] != judged[2][0]
+    assert [reward for _, reward in judged] == [1, 0, 0]        # proven to have no mate: 0, not "undecided"

@@ -213,15 +213,32 @@ def losses(model, inputs, labels, king, cond, bf16: bool, score_line: bool) -> d
     return parts
 
 
-def train_step(model, optimizer, inputs, labels, king, cond, a) -> dict:
-    """One update; with ``--micro-batch`` the gradient of the whole batch is summed over
-    chunks, each part weighted by the chunk's share of what it averages over."""
+def draw_batch(data, sampler, conditions, generator, extra_generator, rows: int, cap: float, law: str,
+               device="cpu", registers: bool = False) -> tuple:
+    """``(inputs, labels, king, cond)`` of ``rows`` drawn training rows, masked or corrupted."""
+    index = sampler.draw(rows, generator)
+    targets = data.tokens[index].long().to(device)
+    cond = conditions.draw(data.cond[index], data.extra[index], data.perfect[index],
+                           generator, extra_generator).to(device)
+    if torch.rand(1, generator=generator).item() >= CORRUPT_SHARE:
+        inputs, labels = mask_batch(targets, generator, cap, law)
+    else:
+        inputs, labels = corrupt_batch(targets, generator)
+    if registers:
+        inputs[:, DIAGRAM_SLOTS:], labels[:, DIAGRAM_SLOTS:] = MASK_ID, IGNORE
+    is_king = targets == KING_ID
+    return (torch.where(is_king, targets, inputs), labels.masked_fill(is_king, IGNORE),
+            is_king.long().argmax(dim=1), cond)
+
+
+def backward(model, inputs, labels, king, cond, a, scale: float = 1.0) -> dict:
+    """Adds ``scale`` x the gradient of the batch's loss; returns the parts of the loss.  With ``--micro-batch``
+    it is summed over chunks, each part weighted by the chunk's share of what it averages over."""
     batch, micro = inputs.shape[0], a.micro_batch or inputs.shape[0]
     d, score_line = DIAGRAM_SLOTS, a.moves > 0 and not a.registers
     scored = labels != IGNORE
     slots = {"diagram": scored[:, :d], "line": scored[:, d:]}
     out = {}
-    optimizer.zero_grad(set_to_none=True)
     for lo in range(0, batch, micro):
         sl = slice(lo, lo + micro)
         parts = losses(model, inputs[sl], labels[sl], king[sl], cond[sl], a.bf16, score_line)
@@ -234,7 +251,14 @@ def train_step(model, optimizer, inputs, labels, king, cond, a) -> dict:
             value = value * share
             loss = loss + value * (LINE_LOSS if name == "line" else 1.0)
             out[name] = out.get(name, 0.0) + float(value.detach())
-        loss.backward()
+        (loss * scale).backward()
+    return out
+
+
+def train_step(model, optimizer, inputs, labels, king, cond, a) -> dict:
+    """One update."""
+    optimizer.zero_grad(set_to_none=True)
+    out = backward(model, inputs, labels, king, cond, a)
     out["grad_norm"] = float(nn.utils.clip_grad_norm_(model.parameters(), CLIP_NORM))
     optimizer.step()
     return out
@@ -379,20 +403,10 @@ def main(argv=None) -> int:
         for group in optimizer.param_groups:
             group["lr"] = learning_rate(step, a)
 
-        index = sampler.draw(a.batch, generator)
-        targets = data.tokens[index].long().to(device)
-        cond = conditions.draw(data.cond[index], data.extra[index], data.perfect[index],
-                               generator, extra_generator).to(device)
-        if torch.rand(1, generator=generator).item() >= CORRUPT_SHARE:
-            inputs, labels = mask_batch(targets, generator, ratio_cap(step, a.mask_warmup),
-                                        "cosine" if step < a.decay_start else "loguniform")
-        else:
-            inputs, labels = corrupt_batch(targets, generator)
-        if a.registers:
-            inputs[:, DIAGRAM_SLOTS:], labels[:, DIAGRAM_SLOTS:] = MASK_ID, IGNORE
-        is_king = targets == KING_ID
-        inputs, labels = torch.where(is_king, targets, inputs), labels.masked_fill(is_king, IGNORE)
-        parts = train_step(model, optimizer, inputs, labels, is_king.long().argmax(dim=1), cond, a)
+        batch = draw_batch(data, sampler, conditions, generator, extra_generator, a.batch,
+                           ratio_cap(step, a.mask_warmup), "cosine" if step < a.decay_start else "loguniform",
+                           device, a.registers)
+        parts = train_step(model, optimizer, *batch, a)
         ema.update(model)
 
         if (step + 1) % a.eval_every == 0 or step + 1 == a.steps:

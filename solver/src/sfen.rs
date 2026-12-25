@@ -1,7 +1,7 @@
 //! SFEN parsing and serialisation.
 //!
 //! A byte-for-byte port of `parseSfen` / `toSfen` in
-//! `packages/core-rules/src/index.ts`, including the order in which the
+//! the TypeScript rules, including the order in which the
 //! TypeScript version validates its input and the exact error messages, because
 //! `validateStage` copies the message into `validation.issues[0].message`.
 

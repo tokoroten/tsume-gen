@@ -1,7 +1,6 @@
 //! When and at what cost a catalog record was judged and reduced
-//! (`--emit-record`, owner 2026-10-27: the records go to
-//! `tools/catalog/ingest.py` as written, with the times on them;
-//! `docs/experiments/emit-record-fields/README.md`).
+//! (`--emit-record`, the records go to
+//! the catalogue's `ingest.py` as written, with the times on them).
 //!
 //! A [`Meter`] measures one judgement (the publishing gate's solve of one
 //! diagram, [`crate::stages::solve_stage_reported`]) or one reduction (rule D

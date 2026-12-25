@@ -1,7 +1,6 @@
-//! Rule B's **longer alternatives** (`PIPELINE_VERSION` 0.18.0, owner decision
-//! 2026-11-26): on the main-line region `R`, at every attack node except the
-//! final move, a check other than the correct moves that forces mate **at any
-//! length** is yozume (`yozume_in_main_line`).
+//! Rule B's **longer alternatives** (`PIPELINE_VERSION` 0.18.0): on the main-line region `R`, at
+//! every attack node except the final move, a check other than the correct moves that forces mate
+//! **at any length** is yozume (`yozume_in_main_line`).
 //!
 //! Until 0.17.0 rule B only counted the *correct* moves (mate at the node's own
 //! distance); a check that mated in more plies was not yozume, and the gate
@@ -9,7 +8,7 @@
 //! figure A·1 (c) (21 plies) had three such checks (moves 13, 15 and 19 mate in
 //! 25, 31 and 23).  TSUME started as an n-ply mate game (mate in exactly n
 //! plies, any other length a wrong answer), and the earlier definition followed
-//! that judgment; it differs from the convention (owner 2026-11-27, replacing
+//! that judgment; it differs from the convention (replacing
 //! the 11-26 wording "a solver bug"), so the catalogue and the published HF v5
 //! may hold yozume.
 //!
@@ -28,8 +27,7 @@
 //!    a proof that no bound gives a mate: not yozume, nothing more is asked;
 //! 3. otherwise "mate within `cap - k`?" from the position after `w`, so that
 //!    the alternative mate ends within `cap` plies **of the diagram**
-//!    ([`RULE_B_DEEP_CAP`] = 45, `--rule-b-deep-cap`; owner default
-//!    2026-11-27, the cap the Mac check used; `cap` is the effective cap
+//!    ([`RULE_B_DEEP_CAP`] = 45, `--rule-b-deep-cap`; `cap` is the effective cap
 //!    `max(cap, max_ply)`, [`effective_cap`], since a mate within the gate's
 //!    own bound is yozume in step 1 whatever the cap), on the budget ladder
 //!    [`RULE_B_DEEP_BUDGETS`] (10M, then on to 50M on the same tables and
@@ -39,7 +37,7 @@
 //!    with `boundedAt`, so a later deeper re-check can find it).  A bounded
 //!    refutation is then asked of the unbounded prover ([`UNBOUNDED_LADDER`]):
 //!    a certified never mate clears the check (`checksExhausted`), anything
-//!    else leaves it unresolved (the default since 2026-11-28, owner; the
+//!    else leaves it unresolved (the default since 2026-11-28, the
 //!    bounded variant `--rule-b-bounded`, [`set_strict`]`(false)`, clears it
 //!    for the TypeScript parity checks and the Web demo).  `UNKNOWN` after the
 //!    last rung: unresolved.
@@ -54,10 +52,10 @@
 //! and may depend on the prober's tables (and so on `--prober-threads`); a
 //! `horizon` goes to the unbounded prover, which is deterministic and shares
 //! nothing with the prober, so a verdict can differ with the threads only
-//! where a budget runs out -- as everywhere else (`docs/compute-plan.md`).  In
+//! where a budget runs out -- as everywhere else.  In
 //! the bounded variant the verdict is a function of the position and the cap.
 //!
-//! **Mates first** (item E1, owner 2026-11-27): step 2 runs for every check
+//! **Mates first**: step 2 runs for every check
 //! first; then every check left for step 3 is asked on a small budget
 //! ([`RULE_B_PROBE_BUDGET`], 200,000 nodes, fresh tables), in the record's
 //! order (move number, node, move); the first `MATE` settles the diagram.  A
@@ -69,15 +67,14 @@
 //! budget leaves open is asked on the ladder), so the order changes only the
 //! cost and which check the record names as the mate.  (In the 1.9.0 trial
 //! 99.3 % of the gate's CPU was step 3, three quarters of it bounded
-//! refutations of checks before the one that mates,
-//! `reports/work/rejudge-trial-1127/README.md` in the main tree.)
+//! refutations of checks before the one that mates.)
 //!
 //! Once one check is proven yozume the verdict is settled, and the deep
 //! question (step 3) is not asked of the checks after it, or of the ones the
 //! small budget left open (they are recorded `"skipped"`); step 2 still runs
 //! for every check, so the record's counts of step 2 cover the whole region.
 //!
-//! **Repetitions** (item E2): the disproof walk takes a position it meets
+//! **Repetitions**: the disproof walk takes a position it meets
 //! again on its own path as never mate on that path (a cycle of checks is
 //! perpetual check; `crate::cdfpn::horizon`), so more refutations prove
 //! `checksExhausted` and fewer are bounded.  The df-pn search itself does not
@@ -89,7 +86,7 @@
 //! whose deep question ran records `repetitions: {search, walk}` (positions
 //! met again on the search's path, counted without cutting, and by the
 //! walk).  The final move (distance 1) is exempt and
-//! its checks are not asked about (owner 2026-11-26).
+//! its checks are not asked about.
 //!
 //! # The record (`extra.ruleBWrongChecks`, measurement)
 //!
@@ -106,15 +103,14 @@
 //! `n`, `null` when the length could not be read within the measurement's
 //! budget) and `detour` (the mating line found -- the prober's line, longest
 //! resistance -- passes through a position of the designated main line:
-//! board, hands and side to move; a 迂回手順 the owner may later exempt.  It is
+//! board, hands and side to move; a 迂回手順.  It is
 //! still yozume); with `"noMate"`, `deepKind` (`"checksExhausted"` or
 //! `"horizon"`) and, for `"horizon"`, `boundedAt` (the cap, plies of the
-//! diagram).  Since version 2 (2026-11-27, owner item A) a `"mate"` entry also
+//! diagram).  Since version 2 a `"mate"` entry also
 //! carries `line`: the mating line in USI, from `w` itself to the mate (so
 //! `matePly` moves long; the diagram's ply of the mate is `ply - 1 +
-//! matePly`), the same line `detour` walks.  Since version 3 (Codex review
-//! r2, 2026-11-27) a `"mate"` entry without a line says why: `"line": null`
-//! with `"lineMissing"`, `"budget"` (the line's prober ran out of its fixed
+//! matePly`), the same line `detour` walks.  Since version 3 a `"mate"` entry without a line says
+//! why: `"line": null` with `"lineMissing"`, `"budget"` (the line's prober ran out of its fixed
 //! budget) or `"notWalked"` (a mate after the first one of the record, which
 //! alone is walked); and the record carries `configuredDeepCap` (the cap
 //! before `max(cap, maxPly)`; `deepCap` is the effective one).  The line is
@@ -143,8 +139,7 @@ use crate::position::{Position, Usi};
 use crate::solver::{Graph, Outcome};
 
 /// The cap of rule B's deep question: an alternative mate counts when it ends
-/// within this many plies **of the diagram** (owner default 2026-11-27, the
-/// Mac check's cap).  `--rule-b-deep-cap` overrides it ([`set_deep_cap`]).
+/// within this many plies **of the diagram**.  `--rule-b-deep-cap` overrides it ([`set_deep_cap`]).
 pub const RULE_B_DEEP_CAP: u32 = 45;
 
 /// The bounded re-proof of an oracle's mate (`--rule-b-oracle`): "mate
@@ -171,9 +166,8 @@ pub fn set_oracle_reproof_budget_for_tests(nodes: Option<u64>) {
 /// the same tables (cumulative node counts).
 pub const RULE_B_DEEP_BUDGETS: [u64; 2] = [10_000_000, 50_000_000];
 
-/// The small budget of the first round of deep questions (item E1, owner
-/// 2026-11-27): every wrong check is asked "mate within the cap?" on this
-/// many nodes before any goes up [`RULE_B_DEEP_BUDGETS`].
+/// The small budget of the first round of deep questions: every wrong check is asked
+/// "mate within the cap?" on this many nodes before any goes up [`RULE_B_DEEP_BUDGETS`].
 pub const RULE_B_PROBE_BUDGET: u64 = 200_000;
 
 /// The budget of step 2 (the gate's own question asked again).
@@ -201,7 +195,7 @@ pub const LINE_MISSING_UNBOUNDED: &str = "unbounded";
 pub const LINE_MISSING_ORACLE: &str = "oracleCertificate";
 
 /// `lineMissing`: the mate is the external oracle's, taken on its word
-/// (owner 2026-12-01, the production default: our bounded re-proof within its
+/// (the production default: our bounded re-proof within its
 /// length ran out, and no certificate is asked; `oracle.reproof: "kh"`).
 pub const LINE_MISSING_KH: &str = "oracle";
 
@@ -222,8 +216,8 @@ pub const YOZUME_NO_BOUNDED: &str = "noBoundedQuestion";
 /// `rule_g_budget_exhausted`.
 pub const RULE_B_BUDGET_EXHAUSTED: &str = "rule_b_budget_exhausted";
 
-/// The record's shape (`extra.ruleBWrongChecks.version`): 3 since Codex
-/// review r2 (2026-11-27): a `"mate"` entry carries `line`, or `line: null`
+/// The record's shape (`extra.ruleBWrongChecks.version`): 3 since
+/// 2026-11-27: a `"mate"` entry carries `line`, or `line: null`
 /// with `lineMissing` saying why, and the record carries `configuredDeepCap`;
 /// the line and the proof trees come from a single-thread prober of their own,
 /// so they are the same bytes at any `--prober-threads`.  2 (earlier the same
@@ -246,21 +240,21 @@ pub const RULE_B_BUDGET_EXHAUSTED: &str = "rule_b_budget_exhausted";
 /// the oracle was asked about carries `oracle` (`verdict`, `nodes`,
 /// `mateLen`, `reproof`, `reproofNodes`, `audit`, `error`); a `noMate` /
 /// `checksExhausted` entry may then rest on the oracle's `nomate` instead of
-/// a verified `nm2` (owner 2026-11-30).  9 (the yozume list's phase 2,
+/// a verified `nm2`.  9 (the yozume list's phase 2,
 /// 2026-12-01, `--rule-b-enumerate`): after the deciding yozume the main
 /// line's remaining checks are asked too ([`set_enumerate`]); an entry may be
 /// `deep: "oracleMate"` (the oracle's mate, not verified by us, never counted
 /// as yozume) with `oracle.pv` and `oracle.enumerated`, and the record says
-/// `enumerate: {oracleNodes, reproofNodes}` (its budgets).  10 (owner
-/// 2026-12-01, certificates not needed in production): an oracle mate our
-/// bounded re-proof did not reach is taken as it is (`oracle.reproof: "kh"`,
+/// `enumerate: {oracleNodes, reproofNodes}` (its budgets).  10 (certificates not needed in
+/// production): an oracle mate our bounded re-proof did not reach is taken as it is
+/// (`oracle.reproof: "kh"`,
 /// `lineMissing: "oracle"`), and about 1 % of them are audited by our
 /// unbounded ladder (`oracle.audit`; `disagree` = our certified never mate);
 /// the `m1` path (`reproof: "certificate"`) only with
 /// `--rule-b-oracle-cert-steps` / `--rule-b-oracle-cert-nodes`.
 pub const RECORD_VERSION: u32 = 10;
 
-/// `--rule-b-enumerate` (phase 2 of the yozume list, owner 2026-12-01).
+/// `--rule-b-enumerate` (phase 2 of the yozume list).
 static ENUMERATE: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
@@ -290,7 +284,7 @@ pub fn enumerate() -> bool {
 }
 
 /// The oracle's mates (after the deciding yozume) re-proved by our bounded
-/// prover, the list's heaviest first (design Q3, owner 2026-12-01).
+/// prover, the list's heaviest first.
 pub const ENUMERATE_REPROOFS: usize = 10;
 
 /// `--rule-b-enumerate-oracle-nodes`'s default: the oracle's node budget a
@@ -381,9 +375,9 @@ pub fn set_unbounded_budget(nodes: Option<u64>) {
 /// ([`capped_ladder`]), the modes kept in order, so that a test suite's gates
 /// do not climb to the last rungs on checks no rung settles.  Real runs leave
 /// it unset; a strict run with it carries `+uc<N>` (the ingest refuses it).
-// Added 2026-11-29 for the quick tier's cargo tests (tools/test-tiers/run.ts):
+// Added 2026-11-29 for this crate's tests:
 // on the 129 diagrams of those tests no check needs more than 2M nodes of a
-// rung (reports/work/rule-b-stage1/uc-compare.py).
+// rung.
 pub const UNBOUNDED_CAP_ENV: &str = "TSUME_RULE_B_UNBOUNDED_CAP_FOR_TESTS";
 
 /// The cap of [`UNBOUNDED_CAP_ENV`], read once: ASCII digits (whitespace
@@ -453,8 +447,7 @@ static SPLIT_THREADS: AtomicUsize = AtomicUsize::new(1);
 /// The rungs of the unbounded ladder asked split under
 /// `--rule-b-unbounded-split`: those of at least this many nodes (D20, F20,
 /// C20, C50 of [`UNBOUNDED_LADDER`]); the cheaper ones (D2) stay one prover
-/// on one thread (owner 2026-11-29: "low rungs single-thread, high rungs
-/// multi-thread").  A mode's split rungs are one split question on the
+/// on one thread.  A mode's split rungs are one split question on the
 /// mode's last rung (its budget the total over the pilot and every job).
 pub const UNBOUNDED_SPLIT_FROM: u64 = 20_000_000;
 
@@ -569,7 +562,7 @@ pub fn unbounded_pool_on() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FirstPass {
     Off,
-    /// Before item E1's small-budget probe, for every check left for step 3.
+    /// Before the small-budget probe, for every check left for step 3.
     Before,
     /// After E1, for the checks it left open (before the deep ladder).
     After,
@@ -577,13 +570,13 @@ pub enum FirstPass {
     /// 2026-11-30): no "mate within the cap?" is asked of a check under the
     /// strict reading (neither E1's probe nor the 10M/50M ladder).  A
     /// certified mate settles the check at any length (a mate at any length
-    /// is yozume, owner 2026-11-28); one whose proof ends within the cap's
+    /// is yozume); one whose proof ends within the cap's
     /// plies has its line and `matePly` walked as a bounded mate's.  The
     /// checks it leaves open go to the unbounded ladder alone; only when no
     /// check mates are those the ladder left open asked the bounded ladder
     /// (the fallback, so every mate it proves is still found).  The default
     /// since ubfast (bench200: weighted CPU 7.6 -> 4.5 s a row, the same
-    /// verdicts; `docs/experiments/solver-linear-scaling/README.md` §13).
+    /// verdicts).
     Only,
 }
 
@@ -774,7 +767,7 @@ pub const PROVER_BYTES_PER_ENTRY: u64 = 175;
 
 /// `--rule-b-unbounded-memory-gb`'s default: the unbounded provers alive at
 /// once (one a ladder, each counted at its table cap) stay within this many
-/// GB (owner 2026-11-29: the PC keeps 5 GB free; bench200 peaked at 20.2 GB
+/// GB (a run peaked at 20.2 GB
 /// with several 5 GB provers alive).  0: no bound.
 pub const UNBOUNDED_MEMORY_GB: u64 = 16;
 
@@ -860,8 +853,7 @@ thread_local! {
     static STAGE_CAP_FOR_TESTS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-/// `--rule-b-unbounded-stage-cap N` (round 4, owner 2026-11-29: "long
-/// problems stop at stage 1 and go on in stage 2", in nodes, not time): each
+/// `--rule-b-unbounded-stage-cap N` (in nodes, not time): each
 /// check's unbounded ladder spends at most `N` nodes over all its modes in
 /// this run (a rung beyond it runs to what is left), and a check the cap stops
 /// is unknown here, recorded `unbounded.cut: true` and written to the cache
@@ -895,7 +887,7 @@ thread_local! {
     static PUMP_FOR_TESTS: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-/// `--rule-b-unbounded-pump` (round 5, owner 2026-11-29): the plain mode's
+/// `--rule-b-unbounded-pump`: the plain mode's
 /// provers (D2, D20) take the superior repetition as the attacker's win on
 /// the path ([`crate::cdfpn::unbounded::NoMateProver::with_pump`]; the rule F
 /// modes do not).  Every `Mate` still comes with a verified `m1`.
@@ -915,7 +907,7 @@ fn pump_on() -> bool {
         .unwrap_or_else(|| PUMP.load(Ordering::Relaxed))
 }
 
-/// The lazy drops' default version: 2 (owner 2026-11-29).
+/// The lazy drops' default version: 2.
 pub const LAZY_DROPS_DEFAULT: u8 = 2;
 
 static LAZY_DROPS: AtomicU8 = AtomicU8::new(LAZY_DROPS_DEFAULT);
@@ -925,7 +917,7 @@ thread_local! {
     static LAZY_DROPS_FOR_TESTS: Cell<Option<u8>> = const { Cell::new(None) };
 }
 
-/// `--rule-b-unbounded-lazy-drops` (owner 2026-11-29): every mode's prover
+/// `--rule-b-unbounded-lazy-drops`: every mode's prover
 /// expands a defence node's drops on one square one piece at a time
 /// ([`crate::cdfpn::unbounded::NoMateProver::with_lazy_drops`]).  The same
 /// verdicts and certificates; other nodes.  `version`: 0 off, 1 the pn of
@@ -961,7 +953,7 @@ thread_local! {
     static LAZY_PROMO_FOR_TESTS: Cell<Option<u8>> = const { Cell::new(None) };
 }
 
-/// `--rule-b-unbounded-lazy-promo[=0|1|2]` (owner 2026-11-29, round 6):
+/// `--rule-b-unbounded-lazy-promo[=0|1|2]`:
 /// every mode's prover expands a bishop's, rook's or pawn's move without
 /// promotion after the one with it is decided
 /// ([`crate::cdfpn::unbounded::NoMateProver::with_lazy_promotions_on`]).
@@ -998,8 +990,7 @@ pub fn set_lazy_ties(on: bool) {
 }
 
 /// The lazy fallback's default: a group's next deferred move once the
-/// search below its latest child has reached 10 plies (round 8, 2026-11-30,
-/// the owner's depth trigger; [`crate::cdfpn::unbounded::LazyFallback`]).
+/// search below its latest child has reached 10 plies ([`crate::cdfpn::unbounded::LazyFallback`]).
 pub const LAZY_FALLBACK_DEFAULT: crate::cdfpn::unbounded::LazyFallback =
     crate::cdfpn::unbounded::LazyFallback {
         pn: 0,
@@ -1564,7 +1555,7 @@ impl LadderState {
 }
 
 /// Caps rule B's questions by one gate's total node budget (the browser's
-/// gate, `tools/tsume-solver-wasm`, owner 2026-11-27 for `/generate`): a
+/// gate): a
 /// [`check`] that starts after the gate spent `spent` nodes asks its
 /// questions -- step 2, the deep question's ladder, the mating line -- on what
 /// is left of `nodes`, so the gate and rule B together stay within it.  A
@@ -1589,7 +1580,7 @@ fn pooled(budget: u64, used: u64) -> u64 {
 
 static STRICT: AtomicBool = AtomicBool::new(true);
 
-/// The strict reading, the default since 2026-11-28 (owner, Codex review r3):
+/// The strict reading, the default since 2026-11-28:
 /// a deep refutation that is not a bound-free proof (`horizon` at the cap) is
 /// asked of the unbounded prover, and one it does not prove never mate leaves
 /// the check unresolved.  `false` is the bounded variant
@@ -1669,10 +1660,10 @@ pub struct WrongCheck {
     /// was not walked (after an earlier yozume).
     pub line: Option<Vec<Usi>>,
     /// With [`Deep::Mate`] and no `line`: why ([`LINE_MISSING_BUDGET`] or
-    /// [`LINE_MISSING_NOT_WALKED`]); the record's `lineMissing` (Codex review
-    /// r2, 2026-11-27, item 3: a missing line is said, never implied).
+    /// [`LINE_MISSING_NOT_WALKED`]); the record's `lineMissing` (a missing line is said, never
+    /// implied).
     pub line_missing: Option<&'static str>,
-    /// Measurement (item E2): positions the deep question met again on its
+    /// Measurement: positions the deep question met again on its
     /// own path -- (the df-pn search's, the disproof walk's) -- over both
     /// rounds; `None` when it was not asked.
     pub repetitions: Option<(u64, u64)>,
@@ -1708,7 +1699,7 @@ pub enum Reproof {
     /// ours): the KH-guided proof.
     Certificate,
     /// The bounded re-proof ran out and the engine's mate was taken as it
-    /// is (owner 2026-12-01: certificates are not needed in production; a
+    /// is (certificates are not needed in production; a
     /// sample is audited by our unbounded ladder).
     Kh,
 }
@@ -1804,7 +1795,7 @@ impl OracleCheck {
 
 /// The classical prober's nodes of one wrong check's bounded steps, each
 /// `None` when the step was not asked of it: step 2's re-asked gate question
-/// (`gateNodes`), the small-budget "mate within the cap" of item E1
+/// (`gateNodes`), the small-budget "mate within the cap" of the first round
 /// ([`RULE_B_PROBE_BUDGET`], `probeNodes`) and the deep question's ladder
 /// ([`RULE_B_DEEP_BUDGETS`], `boundedNodes`).  Measurement only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1924,7 +1915,7 @@ impl UnboundedMode {
 /// of its never-mate proofs need), then the combined prover (rule F's
 /// counting, hand dominance, threshold switching; its mates expanded into a
 /// plain certificate) for what they left.
-// Measured on 1,757 checks (reports/work/ub-ladder-1128, Mac, 2026-11-28):
+// Measured on 1,757 checks:
 // this ladder leaves 57 open and decides every check that plain 2M/20M then
 // rule F 20M/50M (79 open) or plain 2M/20M then combined 20M/50M (61 open)
 // decides; no two modes disagree.  The rule F rung keeps the never-mate
@@ -1948,7 +1939,7 @@ pub struct RuleBDeep {
     /// The cap configured (`--rule-b-deep-cap`, the test cap, or the default
     /// [`RULE_B_DEEP_CAP`]), before [`effective_cap`]: the record's
     /// `configuredDeepCap`, which the catalogue checks against the solve
-    /// version's `+bd<N>` exactly (Codex review r2, 2026-11-27, item 2; the
+    /// version's `+bd<N>` exactly (the
     /// effective cap alone can hide a configured cap below it).
     pub configured_cap: u32,
     /// The strict reading was in force (the default; `false`: `--rule-b-bounded`).
@@ -2300,9 +2291,8 @@ fn bounded_on_pool() -> bool {
 /// One bounded question of [`on_pool`]: its index and the prober to ask on.
 type Ask<T> = std::sync::Arc<dyn Fn(usize, &mut ClassicalProber) -> T + Send + Sync>;
 
-/// Runs `ask(i, prober)` for `i` in `0..n` on the pool (owner 2026-11-29,
-/// round 2: the bounded questions of one diagram on the idle cores), each on
-/// the running thread's [`POOL_PROBER`], and returns the answers in order.
+/// Runs `ask(i, prober)` for `i` in `0..n` on the pool (the bounded questions of one diagram on the
+/// idle cores), each on the running thread's [`POOL_PROBER`], and returns the answers in order.
 /// `mates(&answer)` marks an answer after which the record asks nothing
 /// more: a task after the first such one is not asked (`None`), since the
 /// caller, applying the answers in order, drops it anyway.  Every answer is
@@ -2579,7 +2569,7 @@ pub fn check_with(
                             continue;
                         }
                         // Under the strict reading a walk is no proof
-                        // (`tools/lean-tsume/MAPPING.md` §2, 7, branch wip/lean-tsume-1128: the theorems
+                        // (the theorems
                         // cover certificate-checked no-mates only): listed,
                         // and asked of the unbounded prover below.
                         slot_paths.push(
@@ -2646,7 +2636,7 @@ pub fn check_with(
             out.checks.push(entry);
         }
     }
-    // Item E1 (owner 2026-11-27): mates first.  Every pending check is asked
+    // Mates first.  Every pending check is asked
     // "mate within the cap?" on a small budget ([`RULE_B_PROBE_BUDGET`]), in
     // the record's order; the first mate settles the diagram as yozume and
     // the checks after it stay `skipped`.  A refutation on that budget is the
@@ -2659,8 +2649,8 @@ pub fn check_with(
     // (and which `skipped`) may differ from 1.9.0's first-in-order.
     let mut open: Vec<(usize, usize, u32)> = Vec::new();
     // Round 9 (2026-11-30): the unbounded-first pass before the bounded
-    // questions ([`set_unbounded_first`]).  `Before`: ahead of item E1, for
-    // every pending check; `After`: between E1 and the deep ladder, for the
+    // questions ([`set_unbounded_first`]).  `Before`: ahead of the first round, for
+    // every pending check; `After`: between it and the deep ladder, for the
     // checks E1 left open.  Its answers are applied in the record's order,
     // where the bounded answer would have been, so the first mate in that
     // order still settles the diagram.
@@ -2719,10 +2709,9 @@ pub fn check_with(
     } else {
         pending
     };
-    // The external oracle (`--rule-b-oracle`, the KomoringHeights re-judge,
-    // owner 2026-11-30), under `Only` alone: the checks the first pass left
-    // open are asked of it in the record's order ([`oracle_phase`]); those
-    // it does not settle go on to our ladder below as before.
+    // The external oracle (`--rule-b-oracle`, the KomoringHeights re-judge), under `Only` alone:
+    // the checks the first pass left open are asked of it in the record's order ([`oracle_phase`]);
+    // those it does not settle go on to our ladder below as before.
     if only {
         if let Some(cfg) = out.oracle.clone() {
             oracle_phase(
@@ -3067,7 +3056,7 @@ pub fn check_with(
                 // bounded refutation (unresolved under the strict reading).
                 entry.deep = Deep::NoMate(DisproofKind::Horizon);
             } else if mate {
-                // A mate at some length (owner Q1, 2026-11-28: a mate at any
+                // A mate at some length (a mate at any
                 // length is yozume), proved by the verified m1 certificate;
                 // its length is not measured.  `Only`: one whose proof ends
                 // within the plies the cap leaves is walked as a bounded
@@ -3154,7 +3143,7 @@ pub fn check_with(
             }
         }
     }
-    // The evidence (Codex review r2, 2026-11-27, item 3): the mating line of
+    // The evidence: the mating line of
     // the first mate in the record's order (the one that settled the diagram;
     // a later mate is `notWalked`) and the optional trees, built after every
     // question on a single-thread prober of their own with fixed budgets, so
@@ -3402,7 +3391,7 @@ fn oracle_phase(
                     if reproof == Reproof::Bounded {
                         proof.fill(entry);
                     } else if reproof == Reproof::Unknown && !cfg.certify() {
-                        // The production default (owner 2026-12-01): the
+                        // The production default: the
                         // engine's mate, as it is (audited below by sample).
                         asked.bounded_reproof = Some(reproof);
                         asked.reproof = Some((Reproof::Kh, nodes));
@@ -3535,8 +3524,7 @@ fn oracle_phase(
     }
 }
 
-/// Phase 2 of the yozume list (`--rule-b-enumerate`, owner 2026-12-01,
-/// `docs/catalog/YOZUME_LIST.md` §6), after the deciding yozume and its
+/// Phase 2 of the yozume list (`--rule-b-enumerate`), after the deciding yozume and its
 /// evidence walk: every check of a **main-line** attack node the first mate
 /// left unasked (`skipped`, and under the strict reading a walk's
 /// `checksExhausted` the first pass never saw) is asked in the record's
@@ -3791,7 +3779,7 @@ fn deep_on_pool(
 /// The answer of one deep question ([`deep_question`]).
 struct Asked {
     deep: Deep,
-    /// (search, walk) repetitions met (measurement, item E2).
+    /// (search, walk) repetitions met (measurement).
     repetitions: Option<(u64, u64)>,
 }
 
@@ -4029,14 +4017,14 @@ fn mating_line_on(
 }
 
 /// Whether any of `questions` -- (the defence node after a check, the plies
-/// left to the cap) -- mates, asked the way rule B asks its deep questions
-/// (item E1): every question first on [`RULE_B_PROBE_BUDGET`], in the given
+/// left to the cap) -- mates, asked the way rule B asks its deep questions:
+/// every question first on [`RULE_B_PROBE_BUDGET`], in the given
 /// order, then the ones left open up [`RULE_B_DEEP_BUDGETS`], each on fresh
 /// tables of `prober` (reset to `attacker`); the first `MATE` stops.  Returns
 /// `Some(index)` of the first question found mating, else `None`, and whether
 /// a question ran out of its last rung (then `None` means "unresolved", not
 /// "no mate").  Prober nodes are added to `nodes`.  For rule G's clause (e)
-/// at the same cap (owner 2026-11-27).
+/// at the same cap.
 pub fn first_mate(
     prober: &mut ClassicalProber,
     attacker: u8,

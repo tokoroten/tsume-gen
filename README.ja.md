@@ -43,7 +43,7 @@ python examples/quickstart_m18.py --model m18-sft-small-k3-d2a-ema
 | [`examples/`](examples/README.md) | `generate_and_judge.py`: サンプル。Hugging Face から重みを取得し、図を生成し、ソルバで判定します。`quickstart_m18.py`・`conditions_m18.py`: 論文の重み（M18）の短い見本（ソルバは使いません）。 |
 | [`paper/`](paper/README.md) | 論文（PDF）と図。著作権は情報処理学会にあり、MIT ライセンスの対象外です。 |
 | [`requirements.txt`](requirements.txt) | `generator/` とサンプルが使う Python のパッケージ。 |
-| [`training/`](training/README.md) | 学習のコード。Hugging Face のデータセットから、事前学習に読ませたファイルをバイト単位で同じに作り直すもの（`restore_m18.py`、`restore_m17.py`）、事前学習（`pretrain.py`）、論文の強化学習（`rl.py`）。パッケージは `training/requirements.txt`。 |
+| [`training/`](training/README.md) | 学習のコード。Hugging Face のデータセットから、事前学習に読ませたファイルをバイト単位で同じに作り直すもの（`restore_m18.py`、`restore_m17.py`）、事前学習（`pretrain.py`）、論文の強化学習（`rl.py`）、前の世代の強化学習（`rl_m17.py`）。パッケージは `training/requirements.txt`。 |
 | [`judge/`](judge/README.md) | その強化学習で使った判定。KomoringHeights の答えに規約を当てはめる Python のコードです。KomoringHeights は GPL v3 の別のプログラムで、このリポジトリには**入っていません**（別にダウンロードします）。サンプルを動かすだけなら要りません。 |
 | [`tests/`](tests) | `training/` と `judge/` のテスト（`python -m pytest tests`）。 |
 | [`LICENSE`](LICENSE) | MIT。 |
@@ -312,6 +312,6 @@ M17 の重みは、同じデータベースから 2026-11-03 の時点で選ん�
 
 今後:
 
-- 学習のコードの残り: 前の世代の重み（`branch-rl-large` とその比べ）を作った強化学習と、`-aux` の重みの判定の部分。
+- 学習のコードの残り: `-aux` の重みの判定の部分。
 - 量産の仕組み（生成、ソルバでの判定、盤面縮約、余詰を消す駒足し）。
 - 論文の完全版（arXiv）と、予稿集のページ番号（[`paper/README.md`](paper/README.md)）。

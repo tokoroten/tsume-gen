@@ -90,3 +90,11 @@ cargo test --release             # also the binary's tests, e.g. the help-text s
 `tests/fixtures/cli-surface.txt` is a snapshot of every command's options; a
 test fails when the options change without it
 (`TSUME_UPDATE_CLI_SURFACE=1 cargo test --release` rewrites it).
+
+## Reading the source
+
+The comments name two things that are not in this repository:
+
+- "The TypeScript pipeline", "solver" and "rules": an earlier implementation
+  that this crate was ported from and is compared with.
+- A database of diagrams, which the records of `--emit-record` go to.

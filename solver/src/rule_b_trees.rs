@@ -1,5 +1,5 @@
 //! The proof and refutation trees of rule B's wrong checks
-//! (`--rule-b-emit-proof-trees`, owner 2026-11-27 "3はオプションで入れましょう"):
+//! (`--rule-b-emit-proof-trees`):
 //! for every wrong check `w` that [`crate::rule_b_deep`] asked about, the tree
 //! behind its answer, within the effective cap.
 //!
@@ -14,7 +14,7 @@
 //!
 //! Every choice is a verdict of the classical prober ("mate within `b`?"),
 //! asked on a fresh single-thread prober of the trees' own (never the gate's,
-//! which `--prober-threads` may make parallel; Codex review r2, 2026-11-27),
+//! which `--prober-threads` may make parallel),
 //! so the tree, and where its budget cuts it, is a function of the position
 //! and the cap at any `--prober-threads`.  Which checks get a tree follows
 //! their answers in `ruleBWrongChecks` (a check left `unknown` gets none).

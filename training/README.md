@@ -1,9 +1,8 @@
 # training
 
 The code that trained the generators of the paper (M18): pre-training (§3.3, §3.4) and the reinforcement
-learning (§3.5) that gave `m18-rl-a1` ... `m18-rl-b3`. It also pre-trains the previous generation, M17. Not
-included: the reinforcement learning of the M17 weights (`branch-rl-large` and the `rl-*` runs), and the judge
-heads of the `-aux` weights (see the repository's [README](../README.md#status)).
+learning (§3.5) that gave `m18-rl-a1` ... `m18-rl-b3`. It also trains the previous generation, M17
+(`branch-rl-large` and the `rl-*` runs). Not included: the judge heads of the `-aux` weights (see the repository's [README](../README.md#status)).
 
 ```bash
 python -m pip install -r requirements.txt -r training/requirements.txt     # from the repository root
@@ -92,12 +91,37 @@ python training/rl.py run --base m18-sft-small-k3-d2a-ema --boards 8 --rounds 2 
 | [`board_distance.py`](board_distance.py) | The distance between two diagrams. |
 | [`rl_update.py`](rl_update.py) | The PPO update. |
 
+## 4. Reinforcement learning of the previous generation
+
+`branch-rl-large` and the `rl-*` weights (M17) come from another method, which the paper does not use. Boards are made
+in groups of eight that share a request and, mostly, the first rounds of the decode; each is scored against the rest of
+its group. The reward is 1 when the shortest mate has exactly the length asked for, whatever else is wrong with the
+board. It needs the Rust solver only.
+
+```bash
+python training/rl_m17.py --rows OUT/sft-m17.jsonl --labels OUT/sft-m17-cond.npy --out runs/branch-rl
+```
+
+| Published weights (2,000 updates; `-ema`: the moving average) | `--groups` | `--seed` |
+| --- | --- | --- |
+| `branch-rl-large` | `mixed` | 20261102 |
+| `rl-indep-large-s0`, `-s1` | `independent` | 20261102, 20261114 |
+| `rl-branchonly-large-s0`, `-s1` | `branched` | 20261102, 20261114 |
+
+`--groups-per-length 8 --cycles 2 --device cpu --base sft-small` tries the loop on a CPU. The published runs judged with
+an earlier version of the solver.
+
+| File | What it is |
+| --- | --- |
+| [`rl_m17.py`](rl_m17.py) | The whole loop: groups, judging, advantage, update. |
+
 ## How close it is to the runs behind the weights
 
 This is a shorter form of the code of those runs, checked against it: from the same start and the same rows
 the pre-training gives the same weights up to rounding (1e-7 over ten steps of a tiny model on a CPU), the RL
 decode and update the same numbers, and the reward step the same advantages for the recorded boards of a
-published run. On a GPU the bits depend on the device and the PyTorch version, so a new run gives a model of the
+published run. Two cycles of `rl_m17.py` on a tiny model give the original's boards, and its weights up to rounding
+(2e-7). On a GPU the bits depend on the device and the PyTorch version, so a new run gives a model of the
 same kind, not the same file.
 
 ## Tests

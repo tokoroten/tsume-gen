@@ -12,11 +12,10 @@ pub(super) const PAR_GRANT: u64 = 1024;
 /// (small questions never pay for them).
 /// 1,024 until 2026-10-16; 128 since (the construction asks thousands of
 /// questions of a few thousand nodes, and their serial prefix was 18 % of
-/// the wall clock at P=16: `docs/experiments/par-dfpn/README.md` §8); 16
+/// the wall clock at P=16); 16
 /// since 2026-10-27 (after the leaf search and the bitboards the prefix and
 /// the questions below it were 14 % of the wall clock at P=16; 16 is 8 %
-/// faster there and 4 % at P=8, 2-8 the same:
-/// `docs/experiments/solver-scaling/README.md` §10).
+/// faster there and 4 % at P=8, 2-8 the same).
 pub(super) const PAR_JOIN_AFTER: u64 = 16;
 
 /// What one visitor adds to a node's proof and disproof numbers as another
@@ -24,9 +23,8 @@ pub(super) const PAR_JOIN_AFTER: u64 = 16;
 pub(super) const PAR_VIRTUAL_UNIT: u32 = 1;
 
 /// And per visitor, `1 / 2^PAR_VIRTUAL_SHIFT` of the number itself
-/// (2026-10-28: the threads collide less under large numbers; 1.04-1.05x at
-/// P=4-8 together with the later sweep, `docs/experiments/solver-scaling/
-/// README.md` §15).
+/// (the threads collide less under large numbers; 1.04-1.05x at
+/// P=4-8 together with the later sweep).
 pub(super) const PAR_VIRTUAL_SHIFT: u32 = 5;
 
 /// Descents that expanded nothing in a row before a node gives up its loop
@@ -35,8 +33,7 @@ pub(super) const PAR_STALL_LIMIT: u32 = 64;
 
 /// Default size of the parallel prober's transposition table, in log2 slots
 /// (32 bytes each, 512 MiB); the fact table has half as many.  24 since
-/// 2026-10-26 (23 before): fewer duplicated expansions on 16 threads
-/// (`docs/experiments/solver-scaling/README.md` §3).
+/// 2026-10-26 (23 before): fewer duplicated expansions on 16 threads.
 pub const PAR_TABLE_BITS: u32 = 24;
 
 /// Where the fact table packs a position's facts: `mate | refuted_below << 8
@@ -61,7 +58,7 @@ pub(super) fn pack_meta(pure: bool, class: u32) -> u32 {
 }
 
 /// What the transposition slot of a node is worth when a bucket is full: a
-/// settled node before an open one (as item 3's garbage collection keeps
+/// settled node before an open one (as the garbage collection keeps
 /// them), then the class of the work under it.
 #[inline]
 pub(super) fn entry_priority(d: u64, meta: u32) -> u64 {
@@ -70,12 +67,11 @@ pub(super) fn entry_priority(d: u64, meta: u32) -> u64 {
     u64::from(meta >> 1) | u64::from(solved) << 8
 }
 
-/// The budget of one question of the parallel search, the question's own
-/// (Codex review 2026-10-16, finding 1): a helper takes grants from and
-/// gives them back to the budget of the question it is on, never another's.
+/// The budget of one question of the parallel search, the question's own: a helper takes grants
+/// from and gives them back to the budget of the question it is on, never another's.
 /// The main prober **closes** it when it answers ([`QuestionBudget::close`],
 /// one atomic `fetch_or` of [`BUDGET_CLOSED`]): no grant is taken after the
-/// close (Codex r6: a helper descheduled between its finished check and
+/// close (a helper descheduled between its finished check and
 /// its `refill` would otherwise take one and expand a node after the
 /// count), and the value the close saw is the count.
 pub(super) struct QuestionBudget {
@@ -88,7 +84,7 @@ pub(super) const BUDGET_CLOSED: u64 = 1 << 63;
 
 impl QuestionBudget {
     /// The top bit is the close, so a budget of `2^63` or more is clamped
-    /// to `2^63 - 1` nodes (Codex r7: it would otherwise read as closed and
+    /// to `2^63 - 1` nodes (it would otherwise read as closed and
     /// the question would answer `Unknown` without a search; the caller
     /// clamps the same way for its count).
     pub(super) fn new(budget: u64) -> Arc<Self> {
@@ -292,8 +288,7 @@ pub(super) static PANIC_HELPER: AtomicBool = AtomicBool::new(false);
 /// hundred microseconds, and there a parked helper woke so late that at P=8
 /// the helpers were inside a question only 56 % of the time (yielding: 1.2-1.3
 /// times faster at P=8-16, and 10 % less CPU, under load); on Windows the
-/// park was not the loss, and the yields only cost CPU
-/// (`docs/experiments/solver-scaling/README.md` §12).
+/// park was not the loss, and the yields only cost CPU.
 pub(super) const HELPER_SPINS: u32 = 2_000;
 
 pub(super) static HELPER_YIELDS: u32 = if cfg!(target_os = "macos") { 2_000 } else { 0 };
@@ -375,7 +370,7 @@ pub(super) fn helper_loop(shared: Arc<ParShared>, index: usize) {
         // Seen: the question admitted to, else the one that woke this
         // helper -- never a newer one published meanwhile (the main prober
         // does not wait for the helpers, so it may have), which the next
-        // wait must notice (Codex r4).
+        // wait must notice.
         seen = woke;
         if let Some(question) = admitted {
             seen = question.generation;
@@ -491,7 +486,7 @@ impl ClassicalProber {
         self.par_q.stats_start = self.stats;
         // The top bit of the budget word is the close: a budget of 2^63 or
         // more (the CLI accepts any `u64`) is 2^63 - 1 nodes here, in the
-        // count below as well (Codex r7, r8).
+        // count below as well.
         let budget = budget.min(BUDGET_CLOSED - 1);
         let question_budget = QuestionBudget::new(budget);
         self.par_budget = Some(Arc::clone(&question_budget));
@@ -519,8 +514,7 @@ impl ClassicalProber {
             // A few microseconds for the helpers to leave (they do at their
             // next node), so that the count below has them nearly always;
             // the slow ones (descheduled) are not waited for, only in
-            // `reset` (waiting here was 4-10 % of the wall clock at P=16:
-            // `docs/experiments/par-dfpn/README.md` §9).  The nodes used are
+            // `reset` (waiting here was 4-10 % of the wall clock at P=16).  The nodes used are
             // then counted as the grants taken from the question's budget
             // and not given back when it is closed: every thread's
             // expansions, plus, for a helper still leaving, the rest of its
@@ -958,7 +952,7 @@ mod par_tests {
 
     #[test]
     fn a_budget_over_the_close_bit_searches_and_counts_like_a_bounded_one() {
-        // Codex r8: the count must use the clamped budget, or `u64::MAX`
+        // The count must use the clamped budget, or `u64::MAX`
         // would add 2^63 phantom helper nodes.
         let position = parse_sfen("k8/2G6/2R6/9/9/9/9/9/9 b - 1").expect("a position");
         let attacker = position.side;

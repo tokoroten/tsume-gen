@@ -1,4 +1,4 @@
-//! The split unbounded prover (owner 2026-11-29): one expensive "never
+//! The split unbounded prover: one expensive "never
 //! mate?" question cut into independent single-thread jobs, run on the
 //! work-stealing pool ([`super::pool`]), and its answer certified as one
 //! thread's is.
@@ -122,7 +122,7 @@ pub struct SplitStats {
 /// published (it stays private to its job, as in v1).
 pub const SHARED_CAP: usize = 4 << 20;
 
-/// v2's shared facts (owner 2026-11-29, round 2; `ParShare.lean`): attack
+/// v2's shared facts (`ParShare.lean`): attack
 /// positions every one of which lies in a closed set published under
 /// `WriteOK` -- each check from the set has a reply into the table as it was
 /// when the set was written, or into the set itself -- so every member is

@@ -3,7 +3,7 @@
 //!
 //! `--stats-out` used to report `cpuSeconds = wall × threads`, which is the CPU
 //! the run was *allocated*, not the CPU it *consumed*: at the 33.1 % utilization
-//! measured in `docs/benchmarks/compute-utilization-2026-09-13.md` §B the two
+//! measured on 2026-09-13 the two
 //! differ by 3×, and every "per CPU-minute" figure derived from the allocated
 //! number flatters an under-filled machine.  Both are reported now —
 //! `cpuSeconds` measured here, `allocatedCoreSeconds` from the clock — so the
@@ -18,7 +18,7 @@
 //!
 //! Nothing in the pipeline *depends* on these numbers: they are reported, never
 //! compared against a budget.  Budgets are counted in nodes and validations so
-//! runs reproduce (`docs/generation.md` §4.3), and a platform that cannot report
+//! runs reproduce, and a platform that cannot report
 //! CPU time simply yields `None`.
 
 /// User + kernel CPU seconds consumed by this process so far, all threads

@@ -43,7 +43,7 @@ This downloads a small model (30 MB) and draws four generated diagrams as text, 
 | [`examples/`](examples/README.md) | `generate_and_judge.py`: the sample: download weights from Hugging Face, generate diagrams, judge them with the solver. `quickstart_m18.py` and `conditions_m18.py`: short samples of the paper's weights (M18), without the solver. |
 | [`paper/`](paper/README.md) | The paper (PDF, Japanese) and its figures. Copyright IPSJ; not under the MIT License. |
 | [`requirements.txt`](requirements.txt) | Python packages for `generator/` and the sample. |
-| [`training/`](training/README.md) | The training code: rebuilding the pre-training data from the Hugging Face datasets, byte for byte (`restore_m18.py`, `restore_m17.py`), pre-training (`pretrain.py`) and the RL of the paper (`rl.py`). Its packages are in `training/requirements.txt`. |
+| [`training/`](training/README.md) | The training code: rebuilding the pre-training data from the Hugging Face datasets, byte for byte (`restore_m18.py`, `restore_m17.py`), pre-training (`pretrain.py`), the RL of the paper (`rl.py`) and that of the previous generation (`rl_m17.py`). Its packages are in `training/requirements.txt`. |
 | [`judge/`](judge/README.md) | The judge of that RL: Python code that applies the rules to the answers of KomoringHeights, a separate GPL v3 program that is **not** in this repository and has to be downloaded. The sample does not need it. |
 | [`tests/`](tests) | Tests of `training/` and `judge/` (`python -m pytest tests`). |
 | [`LICENSE`](LICENSE) | MIT. |
@@ -308,6 +308,6 @@ As of 2026-12-25.
 
 Planned:
 
-- Training code: the RL of the previous generation (`branch-rl-large` and its comparison runs) and the judge heads of the `-aux` weights.
+- Training code: the judge heads of the `-aux` weights.
 - Mass-production pipeline: generation, solver judging, board reduction, and repair of yozume by adding a defender piece.
 - The full version of the paper (arXiv), and the page numbers of the proceedings in [`paper/README.md`](paper/README.md).

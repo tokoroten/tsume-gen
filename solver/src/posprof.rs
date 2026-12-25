@@ -1,12 +1,11 @@
-//! Per-position profile of the publishing gate and the reducer's checks
-//! (owner 2026-10-16).
+//! Per-position profile of the publishing gate and the reducer's checks.
 //!
 //! Off unless `TSUME_PROFILE` is set (the switch of [`crate::prof`]); when off
 //! every hook is one relaxed load and a branch, and nothing is printed.  When
 //! on, `solve` and `reduce` print one `posprof {json}` line per record on
 //! stderr after the record is done, and reset the counters.  The counters are
-//! process-wide, so run with `--threads 1` to get one position per line.  Measurement only: nothing here is read by a search
-//! and nothing reaches stdout or a record.
+//! process-wide, so run with `--threads 1` to get one position per line.  Measurement only: nothing
+//! here is read by a search and nothing reaches stdout or a record.
 //!
 //! Times are wall nanoseconds summed over the threads that ran the phase (so a
 //! phase that ran on 16 threads for 1 s shows about 16 s).

@@ -3,7 +3,7 @@
 use super::*;
 
 /// `--origin` / `--origin-class`: the provenance a **bare SFEN** input line has
-/// to be given, because the line itself carries none (`docs/legal-data.md` §3).
+/// to be given, because the line itself carries none.
 pub(crate) struct BareSfenOrigin {
     pub(crate) id: String,
     pub(crate) class: String,
@@ -156,7 +156,7 @@ pub(crate) fn distill_input_record(
 /// A JSONL record brings its own provenance, so `--origin` / `--origin-class` are
 /// ignored for it.  A bare SFEN brings none, so the flags are **required**: the
 /// run fails rather than inventing an origin, since a puzzle `verb` from an
-/// unattributed position cannot be published (`docs/legal-data.md` §3; under
+/// unattributed position cannot be published (under
 /// `extend` every candidate would be rejected `missing_origin` anyway).
 pub(crate) fn bare_sfen_input_record(
     job: &Job,

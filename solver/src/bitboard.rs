@@ -2,7 +2,7 @@
 //! square `rank * 9 + file` as everywhere in this crate).
 //!
 //! The tables answer attack questions by bit operations instead of walking the
-//! mailbox square by square (2026-10-26, `docs/experiments/solver-scaling/`).
+//! mailbox square by square.
 //! They change no answer: every query here is the same predicate the walking
 //! code computed, so the legal-move sets and generation order stay the same.
 

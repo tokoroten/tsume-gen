@@ -1,6 +1,6 @@
 //! JSONL `PipelineRecord` documents.
 //!
-//! Field names and values match `tools/puzzle-pipeline/src/types.ts` so the Rust
+//! Field names and values match the TypeScript pipeline so the Rust
 //! stages are drop-in replacements inside the TypeScript pipeline:
 //!
 //! ```text
@@ -22,11 +22,11 @@ use crate::validate::Issue;
 
 /// Schema version understood by this build.
 pub const PIPELINE_SCHEMA_VERSION: u32 = 1;
-/// `packages/versions` `SOLVER_VERSION`.
+/// the TypeScript `versions` package's `SOLVER_VERSION`.
 pub const SOLVER_VERSION: &str = "bounded-and-or-v1";
-/// `tools/puzzle-pipeline/src/types.ts` `GENERATOR_VERSION`.
+/// the TypeScript pipeline's `GENERATOR_VERSION`.
 pub const GENERATOR_VERSION: &str = "constrained-random-v1";
-/// `tools/puzzle-pipeline/src/types.ts` `PIPELINE_VERSION`.
+/// the TypeScript pipeline's `PIPELINE_VERSION`.
 ///
 /// `0.2.0` was the frozen tsume-rules revision: no attacker king, no yozume on
 /// the designated main line, no koma-amari, and the rule D reduction candidate
@@ -39,11 +39,11 @@ pub const GENERATOR_VERSION: &str = "constrained-random-v1";
 /// is rule D v3, the inert sweep: instead of refusing a diagram whose inert
 /// pieces can only go together, the reducer takes the whole inert set off at once
 /// and iterates to a fixpoint, on entry and inside every greedy step.  `0.6.0`
-/// adds origin provenance (`docs/legal-data.md` §3, owner decision 2026-09-13):
+/// adds origin provenance:
 /// every root record states `originClass`, a non-empty `origins` set and its
 /// `rootSourceId`, every derivation appends a `lineage` entry, and a record that
 /// states none of it is rejected with `missing_origin` rather than defaulted to
-/// `own`.  `0.7.0` relaxes rule B by mate length (owner decision 2026-09-14): a
+/// `own`.  `0.7.0` relaxes rule B by mate length: a
 /// puzzle whose proven minimum mate is **9 plies or longer** may offer several
 /// correct moves at an attack node, so neither `first_move_not_unique` nor
 /// `yozume_in_main_line` is reported for it, while `matePly <= 7` stays strict.
@@ -53,11 +53,10 @@ pub const GENERATOR_VERSION: &str = "constrained-random-v1";
 /// those three default to `false` / `0` / `1`, so a record written before
 /// `0.7.0` still parses; every record `0.7.0` emits states them, so the written
 /// format - and therefore this version - does not move.  `0.8.0` makes the
-/// reducer entry strict (owner decision 2026-09-18): an input that is not
+/// reducer entry strict: an input that is not
 /// already a publishable puzzle is rejected up front instead of repaired.
-/// `0.9.0` redefines the designated main line (owner decision 2026-09-19,
-/// `docs/rules.md`): rules B and C are judged on the main-line region -- every
-/// correct move and every equally long defence that is not 変同駒余り -- instead
+/// `0.9.0` redefines the designated main line: rules B and C are judged on the main-line region --
+/// every correct move and every equally long defence that is not 変同駒余り -- instead
 /// of one path chosen by USI order, so a verdict no longer depends on the board
 /// orientation; the final move may have several mates; and
 /// `attackerBranchNodes` / `maxAttackerBranching` count over that region.  The
@@ -66,28 +65,26 @@ pub const GENERATOR_VERSION: &str = "constrained-random-v1";
 /// the runtime defender answers with the longest reply of the lowest USI, which
 /// without this could be such a reply, and the player would then mate with
 /// material to spare on a puzzle rule C accepts.  `0.10.0` reads rule F
-/// classically (owner decision 2026-10-05, `docs/rules.md`): at a defence node
+/// classically: at a defence node
 /// whose every legal reply is an interposition drop on the single sliding check
 /// line, a drop the checker captures (with check) into mate -- or into another
 /// such position whose drops are all futile -- is 無駄合 as well, and when every
 /// reply is, the check itself is mate.  The composition rules solve with
 /// [`crate::solver::UselessInterposition::Classical`] instead of `Prune`.
-/// `0.11.0` makes the classical ply bound count rule-F plies (owner decision
-/// 2026-10-07, `docs/rules.md` rule F, "The ply bound counts rule-F plies"): an
-/// F1 無駄合 and the checker's capture of it consume none of the bound, because
+/// `0.11.0` makes the classical ply bound count rule-F plies (rule F, "The ply bound counts rule-F
+/// plies"): an F1 無駄合 and the checker's capture of it consume none of the bound, because
 /// a credit search reads the defence node after the capture at the bound the
 /// node's other replies set.  A mate in N with any number of nested 無駄合 is
 /// proven at bound N, at its rule-F length, and its correct moves no longer
 /// depend on the bound; `keep` and `prune` are unchanged.  `0.12.0` enforces
-/// rule B at every mate length again (owner decision 2026-10-09): the length
+/// rule B at every mate length again: the length
 /// condition of `0.7.0` is gone, so a 9-ply-or-longer puzzle with two correct
 /// moves at the root (`first_move_not_unique`) or at an attack node of the
 /// main-line region of distance 3 or more (`yozume_in_main_line`) is rejected
 /// like a shorter one.  `solution.yozumeAllowed` is always `false` from here on
 /// and stays only for format compatibility, and the generation-only
-/// `--strict-rule-b` flags of P8-016 became the default and were removed.
-/// `0.13.0` is rule D v5 (owner decision 2026-10-09, `docs/rules.md`
-/// "Reduction v5"): the `reduce` stage emits the **main-line-preserving**
+/// `--strict-rule-b` flags became the default and were removed.
+/// `0.13.0` is rule D v5 ("Reduction v5"): the `reduce` stage emits the **main-line-preserving**
 /// reduction -- every step keeps the displayed main line and adds no path to
 /// the main-line region -- swept to its fixpoint, and on request
 /// (`--length-k K`) up to K **length-preserving** reductions with other
@@ -95,26 +92,23 @@ pub const GENERATOR_VERSION: &str = "constrained-random-v1";
 /// `reduction` gains `kind`, `rank` and `sourceCanonicalHash` (and `piCapped`,
 /// `entry` when they apply), and a diagram is minimal when no
 /// main-line-preserving step from it is accepted.  `0.14.0` drops the
-/// displayed-main-line condition from the main-line-preserving step (owner
-/// decision 2026-10-27, `docs/rules.md` "Reduction v5"): a step is accepted
-/// when the result passes the acceptance test and adds no path to the
+/// displayed-main-line condition from the main-line-preserving step ("Reduction v5"): a step is
+/// accepted when the result passes the acceptance test and adds no path to the
 /// main-line region (`Π(y) ⊆ Π(z)`).  The displayed main line's tie-break (the
 /// smallest USI) depends on the board's orientation, so under 0.13.0 a diagram
 /// and its mirror image could get different minimality verdicts (047a130e: a
 /// gold that only supports one of two final mates).  The reduce
 /// transformation strings and the catalogue's `D-v5/...` reduce version keep
-/// their names.  `0.15.0` adds rule G clause (e) (owner decision 2026-10-29,
-/// `docs/rules.md` rule G): a piece (a)-(d) leave inert is active when, taken
-/// off to the defender's hand at an attack node of the solution tree, it lets
+/// their names.  `0.15.0` adds rule G clause (e) (rule G): a piece (a)-(d) leave inert is active
+/// when, taken off to the defender's hand at an attack node of the solution tree, it lets
 /// in a check its presence alone made illegal that mates within the node's
 /// distance (余詰防ぎの駒); a question that runs out of budget leaves it
-/// undecided and the gate reports `rule_g_budget_exhausted`.  `0.16.0`
-/// (owner decision 2026-10-30) reads rule G clause (d) on the **set** of
-/// replies that refute a wrong check within the attack node's distance (not
+/// undecided and the gate reports `rule_g_budget_exhausted`.  `0.16.0` reads rule G clause (d) on
+/// the **set** of replies that refute a wrong check within the attack node's distance (not
 /// the first refuting reply in USI order), and builds rule G's solution tree at
 /// the proven mate length, not the gate's bound: rule G's verdict no longer
 /// depends on the left-right orientation of the diagram or on `--max-ply`.
-/// `0.17.0` (owner decision 2026-11-16) counts a **merged promotion twin** as
+/// `0.17.0` counts a **merged promotion twin** as
 /// one correct move for rule B, at the root and deeper: two correct moves `m` /
 /// `m+` (same from- and to-squares) whose main-line candidate replies are the
 /// same non-empty set, every one capturing the moved piece on its destination
@@ -122,13 +116,13 @@ pub const GENERATOR_VERSION: &str = "constrained-random-v1";
 /// counts such nodes (「取られる成り駒の非限定」).  The displayed main line breaks
 /// ties on the USI without its `+`, the promotion first (`exact::main_line_key`),
 /// so a final move that mates promoted and unpromoted shows the promotion.
-/// `0.18.0` (owner decision 2026-11-26) makes rule B follow the convention: at
+/// `0.18.0` makes rule B follow the convention: at
 /// every attack node of the main-line region except the final move, a check
 /// other than the correct moves that mates **at any length** (up to
 /// `rule_b_deep::RULE_B_DEEP_CAP` plies from the node) is yozume
 /// (`yozume_in_main_line`); a question that runs out of budget is
 /// `rule_b_budget_exhausted` (`crate::rule_b_deep`).
-/// `0.19.0` (owner decision 2026-12-01) counts a **distant drop that need not
+/// `0.19.0` counts a **distant drop that need not
 /// be limited** as one correct move for rule B, at the root and deeper: two or
 /// more correct moves that are drops of one rook, bishop or lance on its own
 /// line of attack toward the king, with every other drop's designated line
@@ -170,7 +164,7 @@ pub fn js_number<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::
 }
 
 /// The origin id of project-authored and project-generated roots
-/// (`docs/legal-data.md` §3 `origins`).
+/// (`origins`).
 pub const OWN_ORIGIN: &str = "own";
 
 /// `originClass` values.  Fixed when a root record is created; no later stage
@@ -179,7 +173,7 @@ pub const ORIGIN_CLASS_OWN_AUTHORED: &str = "own_authored";
 pub const ORIGIN_CLASS_OWN_GENERATED: &str = "own_generated";
 pub const ORIGIN_CLASS_THIRD_PARTY: &str = "third_party";
 
-/// Every accepted `originClass`, in the order `docs/legal-data.md` §3 lists them.
+/// Every accepted `originClass`.
 pub const ORIGIN_CLASSES: [&str; 3] = [
     ORIGIN_CLASS_OWN_AUTHORED,
     ORIGIN_CLASS_OWN_GENERATED,
@@ -188,7 +182,7 @@ pub const ORIGIN_CLASSES: [&str; 3] = [
 
 /// One derivation step of `provenance.lineage`: the record the step consumed,
 /// and the tool and version that performed it.  Matches the TypeScript
-/// `LineageEntry` (`tools/puzzle-pipeline/src/types.ts`).
+/// `LineageEntry`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LineageEntry {
@@ -248,7 +242,7 @@ pub struct Provenance {
     pub source_line: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_hash: Option<String>,
-    /// Which regime this record's **root** falls under (`docs/legal-data.md` §3).
+    /// Which regime this record's **root** falls under.
     /// Typed `Option` rather than required because a record arriving on stdin may
     /// lack it - which is exactly what `validate` rejects (`missing_origin`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -327,7 +321,7 @@ impl Provenance {
     }
 
     /// `true` when the three fields every stage boundary requires are present and
-    /// the origin set is non-empty (`docs/legal-data.md` §3).
+    /// the origin set is non-empty.
     pub fn is_root_complete(&self) -> bool {
         self.origin_class.is_some()
             && self
@@ -425,10 +419,9 @@ pub struct Reduction {
     /// `"verified"` when no acceptance check behind this reduction ended out of
     /// budget (every step the reducer refused was refused for a decided
     /// reason, so the diagram is a fixpoint of its kind), `"unverified"` when
-    /// at least one did (a piece may have stayed for lack of budget; owner
-    /// 2026-10-22, `docs/rules.md` "Reduction v5", [`crate::reduce::BudgetOutTally`]).
-    /// Written on every reduction since; absent on older records, which say
-    /// nothing either way.
+    /// at least one did (a piece may have stayed for lack of budget; "Reduction v5",
+    /// [`crate::reduce::BudgetOutTally`]). Written on every reduction since; absent on older
+    /// records, which say nothing either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimality: Option<String>,
     /// `0` with `"verified"`.  Since 2026-10-25 the first check that ends out
@@ -462,7 +455,7 @@ pub struct SolveStatsJson {
     pub max_ply: u32,
     pub exhaustive_within_bound: bool,
     /// Written only by the `solve` stage on an accepted record
-    /// ([`crate::solver::non_futile_node_count`], owner decision 2026-09-25); the
+    /// ([`crate::solver::non_futile_node_count`]); the
     /// puzzle rating reads it (`DIFFICULTY_MODEL_VERSION` 3).  Absent on records
     /// solved before it existed, which then rate on `nodes`.  Last, as in the
     /// TypeScript `solveStage`.
@@ -476,17 +469,16 @@ pub struct SolveStatsJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nodes_proof: Option<u64>,
     /// `"prober"` on a solution the publishing gate's construction wrote
-    /// ([`crate::stages::NODES_KIND_PROBER`], solver v3, owner decision
-    /// 2026-10-09): `nodes` is then the classical df-pn prober's count and the
-    /// rating maps it per mate length (`DIFFICULTY_MODEL_VERSION` 4);
+    /// ([`crate::stages::NODES_KIND_PROBER`], solver v3): `nodes` is then the classical df-pn
+    /// prober's count and the rating maps it per mate length (`DIFFICULTY_MODEL_VERSION` 4);
     /// `"prober-leaf3"` with the prober's leaf search on, 2026-10-26 to 10-27
-    /// ([`crate::stages::NODES_KIND_PROBER_LEAF3`], its own table, owner
-    /// 2026-10-27; no longer written); `"prober-v2"` when, besides, the one-thread prober
-    /// keeps its children's numbers between descents, the default since
-    /// 2026-10-27 ([`crate::stages::NODES_KIND_PROBER_V2`]); `"prober-v3"` when the one-thread prober
-    /// also uses the 1+ε threshold, the default since 2026-10-28
-    /// ([`crate::stages::NODES_KIND_PROBER_V3`], the only one-thread kind
-    /// since 1.0.0 with the leaf search on).  A parallel prober (`--prober-threads` above 1) appends
+    /// ([`crate::stages::NODES_KIND_PROBER_LEAF3`], its own table, no longer written);
+    /// `"prober-v2"` when, besides, the one-thread prober keeps its children's numbers between
+    /// descents, the default since 2026-10-27 ([`crate::stages::NODES_KIND_PROBER_V2`]);
+    /// `"prober-v3"` when the one-thread prober also uses the 1+ε threshold, the default since
+    /// 2026-10-28 ([`crate::stages::NODES_KIND_PROBER_V3`], the only one-thread kind
+    /// since 1.0.0 with the leaf search on).  A parallel prober (`--prober-threads` above 1)
+    /// appends
     /// `"-par"` (`"prober-par"`, `"prober-v2-par"`, until 1.0.0 also
     /// `"prober-leaf3-par"`; it
     /// never uses the 1+ε threshold, [`crate::stages::nodes_kind_for`]): its
@@ -508,7 +500,7 @@ pub struct GraphMoveJson {
     pub next: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refutation: Option<String>,
-    /// 無駄合 (`docs/rules.md` rule F).  Only the *complete* search graph ever
+    /// 無駄合 (rule F).  Only the *complete* search graph ever
     /// carries it: the pruned runtime graph drops flagged replies entirely, so the
     /// key is absent from every published record, exactly as in TypeScript.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -553,9 +545,9 @@ pub struct DifficultyFeatures {
     pub false_move_difficulty: f64,
     /// Defender drops that really are resistance (rule F: 無駄合 excluded).
     pub number_of_interpositions: u64,
-    /// Defender drops the solver flagged 無駄合 (`docs/rules.md` rule F).
+    /// Defender drops the solver flagged 無駄合 (rule F).
     pub number_of_useless_interpositions: u64,
-    /// Board pieces that take no part in the solution (`docs/rules.md` rule G,
+    /// Board pieces that take no part in the solution (rule G,
     /// 無駄駒).  Always `0` on an accepted record: a publishable puzzle has none.
     pub inert_piece_count: u64,
     pub number_of_drops: u64,
@@ -600,20 +592,18 @@ pub struct Solution {
     pub unique_first_move: bool,
     pub first_move: String,
     /// Composition rule B: rule B was not enforced for this puzzle.  `true` only
-    /// on a record of 9 plies or longer written by `0.7.0`-`0.11.0` (owner
-    /// decision 2026-09-14); since `0.12.0` (owner decision 2026-10-09) rule B
+    /// on a record of 9 plies or longer written by `0.7.0`-`0.11.0`; since `0.12.0` rule B
     /// has no length condition and every record written says `false`.  Kept for
     /// format compatibility: the catalogue and the dataset export read it.
     ///
     /// These three fields sit between `firstMove` and `graph` because serde emits
     /// struct fields in declaration order while `JSON.stringify` emits object keys
-    /// in insertion order: `tools/puzzle-pipeline/src/stages.ts` `solveStage`
+    /// in insertion order: the TypeScript pipeline's `solveStage`
     /// builds them in exactly this place, and the two must agree byte for byte.
     ///
     /// All three default on input so that a record written before `0.7.0` — the
     /// whole pre-existing 7-ply-and-below stock a 7 -> 9 run reads — still parses
-    /// instead of failing with `missing field yozumeAllowed`
-    /// (`docs/handoffs/closed/handoff-from-mac-2026-09-15.md` §3.1).  They are always
+    /// instead of failing with `missing field yozumeAllowed`.  They are always
     /// serialised, so the emitted format is unchanged.
     #[serde(default)]
     pub yozume_allowed: bool,
@@ -720,7 +710,7 @@ impl PipelineRecord {
     /// transformation (`<tool>:sfen-input`); `version` is the generator version
     /// in the provenance.  A bare SFEN carries no provenance of its own, so the
     /// caller has to say where the position came from (`origin`,
-    /// `origin_class`; `docs/legal-data.md` §3).  Nothing here defaults to
+    /// `origin_class`).  Nothing here defaults to
     /// `own`: `main.rs` refuses bare-SFEN input that does not name an origin.
     pub fn imported_from_sfen(
         position: &crate::position::Position,
@@ -784,7 +774,7 @@ impl PipelineRecord {
     /// this record cleared (normalized SFEN, canonical hash, validation,
     /// reduction, solution, rejection), the original candidate kept (this
     /// record's id when it names none), and the step appended to the lineage
-    /// (`docs/legal-data.md` §3: the copy keeps the origin set).  The rest
+    /// (the copy keeps the origin set).  The rest
     /// (`provenance.extra`, transformations, `extra`) is the caller's.
     pub fn derived(
         &self,

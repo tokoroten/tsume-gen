@@ -1,11 +1,11 @@
-//! Depth-limited df-pn mate **prober** (`docs/compute-plan.md` C9).
+//! Depth-limited df-pn mate **prober**.
 //!
 //! # What this is, and what it is not
 //!
 //! [`crate::solver::Solver`] is and stays the verdict authority: every emitted
 //! puzzle's outcome, `stats.nodes`, solution graph and rule A-G judgement come
 //! from the bounded exact AND/OR search, and the TS<->Rust parity contract
-//! (`scripts/diff-solve.ts`, `diff-reduce.ts`, `diff-movegen.ts`) is a statement
+//! is a statement
 //! about *that* engine.  Nothing in this module is ever consulted for a published
 //! verdict, and nothing here has a TypeScript counterpart -- it is a Rust-only
 //! tooling stage like `extend`.
@@ -43,7 +43,7 @@
 //!
 //! ## Rule F
 //!
-//! Rule F (無駄合, `docs/rules.md`) has two parts, and they touch this question
+//! Rule F (無駄合) has two parts, and they touch this question
 //! differently:
 //!
 //! * **F1** (`Prune`) changes a mate's *length*, never its *existence* at a bound:
@@ -62,9 +62,9 @@
 //!   verdict at a bound was the exact solver's `Classical` verdict at that bound.
 //!   Since 0.11.0 the exact `Classical` search also counts its bound in rule-F
 //!   plies -- F1's 無駄合 and their captures consume none of it, through the
-//!   credit search -- which this prober does not reproduce (stage 1 of
-//!   `docs/experiments/rule-f-bound/README.md` §4.4).  Its proofs stay sound for the
-//!   classical gate (a mate it proves within a bound is a classical mate within
+//!   credit search -- which this prober does not reproduce (stage 1 of the rule-F bound).  Its
+//!   proofs stay sound for the classical gate (a mate it proves within a bound is a classical mate
+//!   within
 //!   it), its disproofs are not conclusive, and neither are a `Keep` prober's
 //!   ([`crate::exact::dfpn_disproof_is_conclusive`]).
 //!
@@ -104,13 +104,13 @@
 //! the position and the bound alone (the rule-F mode is fixed per call), so it
 //! cannot be invalidated by the path that reached it: that is the
 //! graph-history-interaction problem, and including `remaining` in the key is the
-//! cure `docs/compute-plan.md` C9 requires.  Because `remaining` strictly
+//! cure.  Because `remaining` strictly
 //! decreases along every edge, a repetition in the position graph maps to
 //! *distinct* keys at distinct depths, the recursion is bounded by the depth
 //! limit, and no path-based cycle check is needed.  (Consequence, stated plainly:
 //! a mate that only exists by forcing a repetition is not something this prober
 //! -- or the exact solver -- can express, and that is the frozen contract of
-//! `docs/rules.md` §"Bounded exact mate search".)  As in the exact solver, two
+//! the composition rules.)  As in the exact solver, two
 //! positions with the same 128-bit Zobrist key are not told apart.
 //!
 //! The table and the F2 futility memos are cleared at the start of every public
@@ -142,7 +142,7 @@ const NEAR_INF: u32 = u32::MAX - 1;
 /// Highest ply bound a probe accepts.
 pub const MAX_PROBE_PLY: u32 = 255;
 
-/// The most entries the prober's table keeps (solver v3, item 3): 7/8 of 2^22,
+/// The most entries the prober's table keeps (solver v3): 7/8 of 2^22,
 /// the largest count a 2^22-bucket table holds without growing (about 140 MB).
 /// Past it `Prober::collect` drops the cheaper half.  Dropping an entry loses
 /// work but never a verdict, and which entries go depends only on the entries,
@@ -275,7 +275,7 @@ pub struct MinimalMate {
     /// that resists longest with the same tie-break -- [`crate::exact::usi_first_line`]
     /// read with rule F off.  Under `Classical` futile drops are never a defence
     /// node's choice.  Since 2026-09-19 this is no longer the designated main line
-    /// of `docs/rules.md`, which prefers replies that are not 変同駒余り; the
+    /// of the composition rules, which prefers replies that are not 変同駒余り; the
     /// prober has no graph to judge that on, and its `pv` is a measurement column
     /// only.  Empty when the root is not proven, or truncated when the budget ran
     /// out during extraction.
@@ -597,7 +597,7 @@ impl Prober {
                 // No legal checking move.
                 (INF, 0)
             } else if pos.is_in_check(pos.side) {
-                // Mate: the frozen terminal of `docs/rules.md`.
+                // Mate: the frozen terminal of the composition rules.
                 (0, INF)
             } else {
                 // Stalemate is not mate; the exact solver calls it REFUTED.
@@ -749,7 +749,7 @@ impl Prober {
     /// [`Prober::kids`], returning how many there are.
     ///
     /// Attack nodes keep only checking moves, which is the frozen contract of
-    /// `docs/rules.md`; defense nodes keep every legal reply.  The order is
+    /// the composition rules; defense nodes keep every legal reply.  The order is
     /// [`crate::movegen`]'s generation order rather than USI order, a bishop's,
     /// rook's or pawn's promotion before its twin at an attack node (solver
     /// 1.7.0) -- df-pn picks its own child anyway, so the order changes only

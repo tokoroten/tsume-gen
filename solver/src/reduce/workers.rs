@@ -1,6 +1,6 @@
 //! `reduce --jobs K`: the greedy chains on a pool of K solver threads (scoped
 //! threads, each with its own [`Solver`]), with output byte-identical to the
-//! sequential loop (2026-09-25, owner-approved).
+//! sequential loop.
 //!
 //! # The unit of work
 //!

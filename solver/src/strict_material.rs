@@ -1,4 +1,4 @@
-//! The frozen strict-tsume material convention (`docs/rules.md`).
+//! The frozen strict-tsume material convention.
 
 use crate::piece::*;
 use crate::position::Position;
@@ -39,7 +39,7 @@ pub fn apply(position: &mut Position, attacker: u8) {
 }
 
 /// `true` when the position already carries the full defender remainder, i.e.
-/// `defenderRemainderInvariant` in `tools/puzzle-pipeline/src/canonical.ts`.
+/// `defenderRemainderInvariant` in the TypeScript pipeline.
 pub fn remainder_invariant(position: &Position) -> bool {
     normalize(position, position.side) == *position
 }

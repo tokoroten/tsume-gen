@@ -1,7 +1,6 @@
 //! Global allocator: large allocations on 2 MiB pages, on by default.
 //!
-//! Since solver 1.5.0 (owner 2026-11-05, `docs/experiments/solver-scaling/README.md`
-//! §3 and §16: about 10 % faster on one thread) every allocation of at least
+//! Since solver 1.5.0 (about 10 % faster on one thread) every allocation of at least
 //! [`THRESHOLD`] bytes is served from `VirtualAlloc` with `MEM_LARGE_PAGES`
 //! (Windows; the user needs "Lock pages in memory", `SeLockMemoryPrivilege`,
 //! which the process enables on its token) and falls back to ordinary
@@ -325,9 +324,9 @@ mod sys {
 
     /// Linux: when the kernel takes `MADV_HUGEPAGE` advice, i.e.
     /// `/sys/kernel/mm/transparent_hugepage/enabled` says `[always]` or
-    /// `[madvise]` (Codex review of 1.5.0: with THP `never`, or no sysfs in a
+    /// `[madvise]` (with THP `never`, or no sysfs in a
     /// container, the path would gain nothing and only copy on every
-    /// `realloc`).  Other unix (the Mac): never, for the same reason.
+    /// `realloc`).  Other unix (macOS): never, for the same reason.
     pub fn enable() -> bool {
         #[cfg(target_os = "linux")]
         {
@@ -392,8 +391,7 @@ mod tests {
 
     /// The counters are process-wide: the tests that read them run one at a time.
     /// The only other test in this (binary) crate is the CLI surface check,
-    /// which allocates nothing near 8 MiB, so no other test moves them
-    /// (Codex review of 1.5.0, low).
+    /// which allocates nothing near 8 MiB, so no other test moves them.
     static SERIAL: Mutex<()> = Mutex::new(());
 
     #[test]

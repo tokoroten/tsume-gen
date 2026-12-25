@@ -40,7 +40,7 @@ pub(super) type Hand = [u8; 7];
 pub(super) const ANY: u8 = u8::MAX;
 
 /// The key of a board: the node's kind (so the side to move) and the
-/// squares, no hands (`Key::board`; compared whole, Codex review r3).
+/// squares, no hands (`Key::board`; compared whole).
 pub(super) type BoardKey = Key;
 
 /// A solved position's facts for its board.

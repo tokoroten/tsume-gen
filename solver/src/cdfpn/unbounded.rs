@@ -496,8 +496,7 @@ pub struct NoMateProver {
     on_path: Map<u32, u32>,
     /// The paths of `on_path` and their prefixes, interned: (the id of the
     /// path to the parent, or [`ROOT_PATH`]; the node's key) -> the id of the
-    /// path to the node.  Equal ids are equal paths, compared whole (Codex
-    /// review r3, 2026-11-28: no path digest).
+    /// path to the node.  Equal ids are equal paths, compared whole (no path digest).
     trie: Map<(u32, Key), u32>,
     /// The open path: each node's key and its id in `trie` (`None`: not
     /// interned yet).
@@ -564,7 +563,7 @@ pub struct NoMateProver {
     deferred: Vec<LazyGroup>,
     table_cap: usize,
     /// Collections so far: a path id taken before one is void after it
-    /// (Codex review r4, 2026-11-28: [`NoMateProver::collect`] clears `trie`,
+    /// ([`NoMateProver::collect`] clears `trie`,
     /// and ids restart from 0).
     generation: u64,
     /// Tests: collect at every this many nodes entered with a path id (0:
@@ -657,7 +656,7 @@ impl NoMateProver {
         self
     }
 
-    /// The superior repetition (round 5, owner 2026-11-29; the formal
+    /// The superior repetition (the formal
     /// model's `PumpCycle.lean`, `LCert.sound`, `pump_drain`): an attack
     /// position met on the search's path with the same board and side to
     /// move as an open ancestor, the attacker holding at least as much of
@@ -675,7 +674,7 @@ impl NoMateProver {
         self
     }
 
-    /// The lazy expansion of interposition drops (owner 2026-11-29, after
+    /// The lazy expansion of interposition drops (after
     /// KomoringHeights v0.5.0's description; no code of it read): at a
     /// defence node the drops on one square are expanded one piece at a time,
     /// pawn, knight, lance, silver, bishop, rook, gold, the next once the one
@@ -690,7 +689,7 @@ impl NoMateProver {
         self
     }
 
-    /// The lazy drops, version 2 (owner 2026-11-29): as
+    /// The lazy drops, version 2: as
     /// [`NoMateProver::with_lazy_drops`], but a defence node's pn is its
     /// expanded children's plus 1 for each drop not yet expanded (its dn
     /// stays the expanded children's least), so the way to a mate is
@@ -702,7 +701,7 @@ impl NoMateProver {
         self
     }
 
-    /// The lazy promotions (owner 2026-11-29): a bishop's, rook's or
+    /// The lazy promotions: a bishop's, rook's or
     /// pawn's move that may promote or not is expanded promoting first.  At
     /// a defence node the move without promotion is added once the promotion
     /// is proved (mate); at an attack node the check without promotion once
@@ -729,8 +728,8 @@ impl NoMateProver {
         self
     }
 
-    /// The lazy drops' and promotions' fallback (owner 2026-11-29, "delay,
-    /// never cut"): a group's next deferred move is expanded also while its
+    /// The lazy drops' and promotions' fallback (delay, never
+    /// cut): a group's next deferred move is expanded also while its
     /// latest child is still open, once one of `fallback`'s triggers fires
     /// ([`LazyFallback`]).  Without it a latest child that never resolves
     /// hides the rest for ever (round 7: `4k4/9/9/9/4+r4/4R4/9/9/4K4 b - 1`
@@ -1038,7 +1037,7 @@ impl NoMateProver {
     fn collect(&mut self) {
         self.stats.collections += 1;
         self.generation += 1;
-        // Rebuilt, not retained in place (2026-11-28, the Mac's 7.6 GB): a
+        // Rebuilt, not retained in place (2026-11-28: it reached 7.6 GB): a
         // `retain` leaves its erased slots as tombstones, and the first insert
         // past them grows the table to twice its buckets (the kept entries
         // are more than half of them), with the old and the new table alive
@@ -2743,7 +2742,7 @@ impl NoMateProver {
             return NoMate::Mate;
         }
         // The plies along the expanded strategy, measured on the certificate
-        // itself (Codex review r5, 4): an upper bound on the mate's length.
+        // itself: an upper bound on the mate's length.
         let Some(plies) = mate_certificate_plies(root, self.rules.attacker, &cert) else {
             return NoMate::Mate;
         };
@@ -3059,7 +3058,7 @@ mod tests {
         }
     }
 
-    /// Codex review r4 (2026-11-28): a collection between a child's path-id
+    /// A collection between a child's path-id
     /// lookup and its push voids the id (the trie is cleared, ids restart), so
     /// no stale id aliases a rebuilt path.  Collections forced every few
     /// expansions on KomoringHeights' repetition example (path-dependent
@@ -3097,8 +3096,7 @@ mod tests {
         assert!(voided > 0, "no collection fell between a lookup and a push");
     }
 
-    // tools/lean-tsume/MAPPING.md (branch wip/lean-tsume-1128) section 2,
-    // item 4 (2026-11-29): one prover asked of roots of
+    // 2026-11-29: one prover asked of roots of
     // different material (here a pawn fewer in the defender's hand, the same
     // board and attacker's hand) starts its dominance tables afresh, and
     // answers as a fresh prover does; a root of the same material keeps them.
@@ -3137,7 +3135,7 @@ mod tests {
         );
     }
 
-    /// Codex review r4 (2026-11-28): a root without a key of its own (two
+    /// A root without a key of its own (two
     /// kings of a side, a promoted gold) is `Unknown`, never searched.
     #[test]
     fn a_root_without_a_key_is_unknown() {

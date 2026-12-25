@@ -1,7 +1,6 @@
-//! The kind of a disproof (`probe --engine cdfpn`'s `disproofKind`, owner
-//! request 2026-11-16): after the prober refuted "mate within `b`?", was the
-//! refutation independent of the bound (**checks exhausted**: no bound, however
-//! large, gives a mate) or did some checking sequence reach the bound
+//! The kind of a disproof (`probe --engine cdfpn`'s `disproofKind`): after the prober refuted "mate
+//! within `b`?", was the refutation independent of the bound (**checks exhausted**: no bound,
+//! however large, gives a mate) or did some checking sequence reach the bound
 //! (**horizon**: a deeper mate may exist)?
 //!
 //! # How
@@ -52,7 +51,7 @@
 //! differ from one thread's, so the kind may differ in those conservative
 //! cases (the verdicts never do).
 //!
-//! # Repetitions (千日手, 2026-11-27, coordinator item E2)
+//! # Repetitions (千日手)
 //!
 //! A position the walk meets again on its own path (board, hands and side to
 //! move) is a cycle of checks and replies: the attacker checks at every move,
@@ -589,7 +588,7 @@ impl ClassicalProber {
     }
 }
 
-/// The walk's bookkeeping (Codex review r2, 2026-11-27, item 4) on synthetic
+/// The walk's bookkeeping on synthetic
 /// AND/OR graphs: the same [`Walk`] methods as the prober's walk
 /// ([`Walk::lookup`], [`Walk::open_node`], [`Walk::close_node`]), with the
 /// node's own rule (an attack node never mate when every child is, a defence

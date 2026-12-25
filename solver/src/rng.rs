@@ -1,7 +1,7 @@
 //! Seeded randomness.
 //!
 //! [`SplitMix64`] is a bit-exact port of `SplitMix64` in
-//! `tools/puzzle-pipeline/src/util.ts`, including `int`, `float`, `bool`,
+//! the TypeScript pipeline, including `int`, `float`, `bool`,
 //! `pick`, and the descending Fisher-Yates `shuffle`, so seeded pipeline
 //! decisions (reducer orders, generator draws) reproduce the TypeScript result
 //! exactly.
@@ -96,7 +96,7 @@ const GOLDEN_GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
 ///
 /// One call site deliberately keeps the old shape and says so where it does:
 /// [`crate::reduce::SeededAttempts`], whose schedule is bit-exact TypeScript
-/// parity (`tools/puzzle-pipeline/src/stages.ts`).  (The `bench` position
+/// parity.  (The `bench` position
 /// sampler, which drew the TypeScript benchmark's positions, went with `bench`
 /// on 2026-10-27.)  Everything else - `mine`'s game seeds first of all - derives its
 /// per-item seeds here.
@@ -120,7 +120,7 @@ mod tests {
     use super::*;
 
     // Reference values produced by `new SplitMix64(1n)` in Node 22 using
-    // tools/puzzle-pipeline/src/util.ts.
+    // the TypeScript pipeline.
     #[test]
     fn matches_typescript_stream() {
         let mut rng = SplitMix64::new(1);

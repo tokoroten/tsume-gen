@@ -47,7 +47,7 @@ pub static LADDER_STATS: [AtomicU64; LADDER_RUNGS + 1] = [
     AtomicU64::new(0),
 ];
 
-/// How often each exact speed-up of `docs/experiments/extend-speedup/` fired:
+/// How often each exact speed-up fired:
 /// `[settled passes skipped, steps the structural main-line test refused,
 /// fast-path memo hits]`.  Process-wide, never reset; tests read the change.
 pub(super) static SPEEDUP_HITS: [AtomicU64; 3] =
@@ -65,7 +65,7 @@ pub fn speedup_hits() -> [u64; 3] {
 /// entry check, the publishing gate and extend's parent-yozume measurement
 /// (`exact::measure_main_line_yozume`) ran (measurement and tests only: never
 /// read by a reduction).  With the construction on, a fast-path budget-out
-/// adds nothing here since solver 1.4.0 (owner 2026-11-05); the counter is how
+/// adds nothing here since solver 1.4.0; the counter is how
 /// `tests/fast_budget_out.rs` sees that no one-thread full-width search ran.
 /// Process-wide, never reset; tests read the change.
 pub static FULL_WIDTH_GATES: AtomicU64 = AtomicU64::new(0);

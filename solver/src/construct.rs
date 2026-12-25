@@ -12,8 +12,8 @@
 //! "mate within `b`?" questions to the classical df-pn prober
 //! ([`crate::cdfpn::ClassicalProber`], whose verdicts are the credit oracle's
 //! and so the main search's at the same bound), and hands it to the same two
-//! analyses.  See `docs/experiments/solver-v3/README.md` for the argument that
-//! every recorded field it builds is the one the full-width search records.
+//! analyses.  Every recorded field it builds is the one the
+//! full-width search records.
 //!
 //! What is built, with `r` the node's remaining bound (`max_ply` minus the
 //! plies above it, as in the full-width search's table key):

@@ -3,8 +3,7 @@
 use super::*;
 
 /// Large allocations on 2 MiB pages, on by default since 1.5.0
-/// (`TSUME_LARGE_PAGES=0` turns them off; `src/largepage.rs`,
-/// `docs/experiments/solver-scaling/README.md` §3 and §16).
+/// (`TSUME_LARGE_PAGES=0` turns them off; `src/largepage.rs`).
 #[global_allocator]
 pub(crate) static GLOBAL: largepage::Alloc = largepage::Alloc;
 
@@ -14,7 +13,7 @@ pub(crate) static EXPERIMENTAL: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// The solver-id tag of a run with an experimental option or switch
-/// (stage 4, 2026-10-22, `docs/experiments/solver-cli-audit/README.md` §7.4).
+/// (stage 4).
 pub(crate) const EXPERIMENTAL_TAG: &str = "+x";
 
 /// Notes on stderr that the experimental option `name` is in effect (when
@@ -29,8 +28,7 @@ pub(crate) fn note_experimental(name: &str, used: bool) {
 }
 
 /// Environment variables the solver read once and reads no more (the
-/// measurement switches retired on 2026-10-27,
-/// `docs/experiments/solver-cli-audit/README.md` §8), with what became of each:
+/// measurement switches retired on 2026-10-27), with what became of each:
 /// a run that still sets one is told on stderr instead of silently running
 /// with the default.
 /// Kept through 1.x (plan 2026-10-28): `(name, since, what instead)`.
@@ -111,16 +109,15 @@ pub(crate) fn warn_removed_env() {
 /// switches (each noted on stderr; a misspelt value exits 2).
 pub(crate) fn configure() {
     tsume_solver::posprof::start_periodic();
-    // Solver v3 switches of the reducer (`docs/experiments/solver-v3/README.md`).
-    // Item 1, the construction, is on by default (owner decision 2026-10-09):
+    // Solver v3 switches of the reducer.
+    // Item 1, the construction, is on by default:
     // it decides gates the exact search leaves undecided for lack of budget,
     // exactly as the TypeScript reducer does.  `TSUME_REDUCE_CONSTRUCT=0`
     // turns it off in both (the pre-v3 reducer).  `TSUME_CDFPN_CAPS=a,b,c` lowers the prober's
     // table caps (tests only, read by the TypeScript reducer too).
     //
     // Each of these variables, when it takes effect, prints a note on stderr
-    // and tags catalog records `+x` (stage 4, 2026-10-22,
-    // `docs/experiments/solver-cli-audit/README.md` §7.4).
+    // and tags catalog records `+x` (stage 4).
     warn_removed_env();
     // `TSUME_RECORD_CLOCK` (`fixed`, or unset / `real`): the catalog records'
     // times ([`tsume_solver::record_clock`]); a misspelt value is refused.
@@ -133,7 +130,7 @@ pub(crate) fn configure() {
         tsume_solver::reduce::set_construct(false);
     }
     // `TSUME_SOLVE_CONSTRUCT=0` turns item 1 off in the publishing gate
-    // (`solve`), on by default (owner decision 2026-10-09 23:00 JST).
+    // (`solve`), on by default.
     if std::env::var_os("TSUME_SOLVE_CONSTRUCT").is_some_and(|value| value == "0") {
         note_experimental("TSUME_SOLVE_CONSTRUCT=0", true);
         tsume_solver::stages::set_solve_construct(false);
@@ -147,7 +144,7 @@ pub(crate) fn configure() {
     }
     // `TSUME_FAST_EXACT_FALLBACK=1` (tests only): a fast-path budget-out runs
     // the one-thread full-width gate on the same budget, as solver 1.3.0 did.
-    // Since 1.4.0 (owner 2026-11-05) it is a budget-out; `diff-reduce` sets
+    // Since 1.4.0 it is a budget-out; `diff-reduce` sets
     // this for its budget records, whose TypeScript side still falls back.
     if std::env::var_os("TSUME_FAST_EXACT_FALLBACK").is_some_and(|value| value == "1") {
         note_experimental("TSUME_FAST_EXACT_FALLBACK=1", true);

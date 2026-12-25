@@ -99,7 +99,7 @@ impl KeepSquares {
     /// The attacker king's square when this set names it.  Rule A deletes
     /// that king before anything else, so it cannot be kept: the reducers
     /// refuse such a set ([`KEEP_ATTACKER_KING`]) rather than ignore it, and
-    /// the CLI stops on it (Codex review 2026-11-22).
+    /// the CLI stops on it.
     pub fn kept_attacker_king(self, position: &Position, attacker: u8) -> Option<usize> {
         if self.is_empty() {
             return None;

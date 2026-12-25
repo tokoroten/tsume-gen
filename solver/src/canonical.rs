@@ -1,7 +1,7 @@
 //! Canonical orientation, mirroring, runtime encoding and the exact hash.
 //!
-//! Port of `tools/puzzle-pipeline/src/canonical.ts`, using the same runtime piece
-//! codes as `packages/puzzle-runtime` (`PIECE_CODE`): `EMPTY 0`, `P..R 1..7`,
+//! Port of the TypeScript pipeline, using the same runtime piece
+//! codes as the TypeScript runtime (`PIECE_CODE`): `EMPTY 0`, `P..R 1..7`,
 //! `K 8`, `+8` for a promoted piece, `+32` for a defender piece.
 
 use sha2::{Digest, Sha256};

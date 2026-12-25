@@ -9,13 +9,12 @@ use super::*;
 /// turned it off, is no longer read): a child is searched until its number passes the
 /// second-best sibling's by `max(1, value >> EPS_SHIFT)` instead of by 1,
 /// so the loop switches between siblings less often.  ε = 1/4: 1.13x on one
-/// thread; the parallel loop keeps [`bump`] (no gain there, 0.97x at P=8;
-/// `docs/experiments/solver-scaling/README.md` §15.8).
+/// thread; the parallel loop keeps [`bump`] (no gain there, 0.97x at P=8).
 ///
 /// Always above `value` (a child's threshold must pass its number, or the
 /// loop picks it again without expanding anything): where the step would
 /// reach [`NEAR_INF`] it is [`bump`]'s `value + 1` instead (so `NEAR_INF`
-/// gives `INF`, as before; Codex review 2026-10-28: clamping at `NEAR_INF`
+/// gives `INF`, as before; clamping at `NEAR_INF`
 /// returned `NEAR_INF` for `NEAR_INF` and looped on two saturated children).
 #[inline]
 pub(super) fn bump_eps(value: u32) -> u32 {

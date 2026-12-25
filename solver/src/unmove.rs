@@ -3,7 +3,7 @@
 //! Given a verified strict tsume `P_k` (attacker = black to move, forced mate in
 //! `k`), [`predecessors`] enumerates every position `P_{k+2}` from which one legal
 //! attacker **check** `c` followed by one legal defender reply `r` reaches exactly
-//! `P_k`.  This is shape (a) of `docs/research/learned-reverse-method.md` §3: the
+//! `P_k`.  The
 //! enumerator is exhaustive and model-free, and a classifier's only job would be to
 //! order what it returns.
 //!
@@ -27,7 +27,7 @@
 //!
 //! ## Hands under the strict convention
 //!
-//! `docs/rules.md` gives every non-king piece absent from the board and the
+//! the composition rules give every non-king piece absent from the board and the
 //! attacker's hand to the defender.  That invariant —
 //! `defender_hand = MATERIAL_TOTAL − board − attacker_hand` — is preserved by
 //! *every* legal move: a capture moves one unit from the board into the capturer's

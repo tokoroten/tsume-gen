@@ -1,6 +1,6 @@
 //! Bounded exact AND/OR mate search.
 //!
-//! Semantics are identical to `solveTsume` in `packages/solver/src/index.ts`:
+//! Semantics are identical to `solveTsume` in the TypeScript solver:
 //!
 //! * Attack nodes consider only legal checking moves, in USI byte order, and
 //!   take the shortest forced mate.  `remaining <= 0` is `REFUTED` with no moves.
@@ -69,22 +69,22 @@ impl Outcome {
     }
 }
 
-/// 無駄合 policy of `docs/rules.md` rule F, mirroring `UselessInterpositionMode`
-/// in `packages/solver/src/index.ts`.
+/// 無駄合 policy of rule F, mirroring `UselessInterpositionMode`
+/// in the TypeScript solver.
 ///
 /// `Keep` is the bare solver contract: every legal interposition is resistance.
 /// `Prune` is the composition reading: an interposition the checker simply
 /// captures, buying nothing beyond its own two plies, is neither a defence nor
 /// part of the mate length.
 ///
-/// `Classical` is the composition reading since `PIPELINE_VERSION` 0.10.0 (owner
-/// decision 2026-10-05, `docs/rules.md` rule F; `"classical"` in
-/// `packages/solver`): `Prune` plus the classical tsume reading of 無駄合.  At a defense node whose legal replies are
+/// `Classical` is the composition reading since `PIPELINE_VERSION` 0.10.0 (rule F; `"classical"` in
+/// the TypeScript solver): `Prune` plus the classical tsume reading of 無駄合.  At a defense node
+/// whose legal replies are
 /// *all* interposition drops on an interposable check line, each drop is tested
 /// by a narrow futility check outside the main search ([`Solver::futile_drop`]);
 /// futile drops are flagged `useless` and not searched, and when every reply is
 /// futile the node is mate at distance 0, as if the check itself were mate.
-/// Since `PIPELINE_VERSION` 0.11.0 (owner decision 2026-10-07) its ply bound also
+/// Since `PIPELINE_VERSION` 0.11.0 its ply bound also
 /// counts rule-F plies: at a node with both interposition drops and other replies,
 /// a drop F1 would flag but whose capture line the bound cannot prove is judged by
 /// the credit search ([`Solver::credit_interposition`]), so neither the drop nor
@@ -132,13 +132,13 @@ pub use graph::{CompactFacts, Graph, GraphMove, GraphNode, Node, NodeSpec, Omitt
 
 /// The largest ply bound [`Solver::solve`] accepts.  A recorded distance is at
 /// most the bound plus a 無駄合 capture chain (at most 14 plies,
-/// `docs/rules.md` rule F), and the graph stores distances exactly up to
+/// rule F), and the graph stores distances exactly up to
 /// 8,190 ([`graph`]'s 13-bit distances), so this leaves room.  (It was 65,534
 /// before stage2c; no caller comes near either.)
 pub const MAX_PLY: u32 = 8_000;
 
 /// The rules a search runs under (`attacker`, `strictMaterial` and
-/// `uselessInterposition` of `SolveOptions` in `packages/solver`).  They decide
+/// `uselessInterposition` of `SolveOptions` in the TypeScript solver).  They decide
 /// the verdicts; the [`SearchLimits`] only decide where a search may stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SearchRules {
@@ -196,7 +196,7 @@ impl SearchLimits {
     }
 }
 
-/// Options mirroring `SolveOptions` of `packages/solver`, grouped by meaning
+/// Options mirroring `SolveOptions` of the TypeScript solver, grouped by meaning
 /// (module docs, "Options").
 #[derive(Clone, Copy, Debug)]
 pub struct SolveOptions {
@@ -1114,7 +1114,7 @@ impl Solver {
     }
 
     /// Rule F under [`UselessInterposition::Classical`] since `PIPELINE_VERSION`
-    /// 0.11.0 (`docs/rules.md`, "The ply bound counts rule-F plies"): the verdict
+    /// 0.11.0 ("The ply bound counts rule-F plies"): the verdict
     /// of a defense node with both interposition drops and other replies, every
     /// reply already searched at `remaining - 1` (`prune_buf` from `base` and
     /// the recorded moves from `moves_base` are index-parallel to `range`).
@@ -1388,7 +1388,7 @@ impl Solver {
     /// position, the smallest bound proven mate and one more than the largest
     /// bound proven not mate; that is sound because a mate within `b` is a mate
     /// within every larger bound and a refutation at `b` holds at every smaller
-    /// one (`docs/rules.md` rule F, "The ply bound counts rule-F plies").  An
+    /// one (rule F, "The ply bound counts rule-F plies").  An
     /// `UNKNOWN` is never stored.  Every call that the table does not answer is
     /// one oracle node.
     ///
@@ -1414,7 +1414,7 @@ impl Solver {
                 return outcome;
             }
         }
-        // Pure-mate dominance (owner idea 4'): the same board and side to move,
+        // Pure-mate dominance: the same board and side to move,
         // proven mate within `bound` by a pure proof with no more attacker hand.
         let board = board_key(pos);
         let hand = pos.hands[self.attacker as usize];
@@ -1687,7 +1687,7 @@ impl Solver {
         result
     }
 
-    /// Rule F (`docs/rules.md`), applied to one proven-mate defense node: flags
+    /// Rule F, applied to one proven-mate defense node: flags
     /// every 無駄合 among its replies.
     ///
     /// `range` still holds the replies in [`MoveBuf`], index-parallel to the
@@ -1698,7 +1698,7 @@ impl Solver {
     /// the two plies it spent.  Distances read here are already rule-F distances,
     /// because children were searched first.
     ///
-    /// Where `packages/solver` looks the capture up in the child attack node's
+    /// Where the TypeScript solver looks the capture up in the child attack node's
     /// recorded move list, this reads the *transposition table*: an attack node
     /// only reports `MATE` after resolving every one of its legal checking moves,
     /// so the defense node behind each of them is already in the table at
@@ -1812,7 +1812,7 @@ impl Solver {
 /// The credit oracle's state ([`Solver::oracle`]), reset with every solve.
 struct Oracle {
     table: HashMap<[u64; 2], OracleEntry, BuildHasherDefault<KeyHasher>>,
-    /// Pure-mate dominance (owner idea 4'): board-and-side key (hands left out)
+    /// Pure-mate dominance: board-and-side key (hands left out)
     /// to at most [`DOMINANCE_ENTRIES`] (attacker hand, smallest bound proven
     /// mate by a pure proof) pairs, oldest first.
     dominance: DominanceTable,
@@ -1835,8 +1835,7 @@ struct Oracle {
 /// move of it stays legal (drop legality -- 二歩, 行き所のない駒, 打ち歩詰め --
 /// depends on the board alone: a pawn-drop check is adjacent, so whether it mates
 /// does not depend on the defender's hand), and the defender's replies are a
-/// subset (fewer drops, the same board moves).  `docs/experiments/rule-f-bound/
-/// stage2/LOG.md` §4'.
+/// subset (fewer drops, the same board moves).
 #[derive(Clone, Copy, Debug)]
 struct OracleEntry {
     /// Smallest bound proven mate, `u8::MAX` if none.
@@ -1893,7 +1892,7 @@ impl OracleEntry {
 }
 
 /// Whether a pure mate within `bound` is recorded for this board with no more
-/// attacker hand than `hand` (owner idea 4').
+/// attacker hand than `hand`.
 pub(crate) fn dominated(entries: &[([u8; 7], u8)], hand: [u8; 7], bound: u32) -> bool {
     entries
         .iter()
@@ -1928,15 +1927,15 @@ const TABLE_BOUND_MAX: u32 = 253;
 /// Hands kept per board in the dominance table (oldest dropped first).
 const DOMINANCE_ENTRIES: usize = 32;
 
-/// The most positions the credit oracle's table keeps (solver v3, item 3):
+/// The most positions the credit oracle's table keeps (solver v3):
 /// 7/8 of 2^22, the largest count a 2^22-bucket table holds without growing,
 /// so the table stays at about 100 MB.  Past it `Oracle::collect` drops the
 /// cheaper half.  Part of the deterministic contract of the oracle's node count
-/// (`ORACLE_TABLE_CAP` in `packages/solver`).
+/// (`ORACLE_TABLE_CAP` in the TypeScript solver).
 pub const ORACLE_TABLE_CAP: usize = (1 << 22) / 8 * 7;
 
 /// The most boards the pure-mate dominance table keeps; a new board past it
-/// empties the table first (`DOMINANCE_BOARD_CAP` in `packages/solver`).
+/// empties the table first (`DOMINANCE_BOARD_CAP` in the TypeScript solver).
 pub const DOMINANCE_BOARD_CAP: usize = (1 << 17) / 8 * 7;
 
 /// The most positions the F2 futility memo keeps; a new position past it
@@ -1988,7 +1987,7 @@ impl Oracle {
         record_dominance(self.dominance.entry(board).or_default(), hand, bound);
     }
 
-    /// The table's deterministic garbage collection (solver v3, item 3): keeps
+    /// The table's deterministic garbage collection (solver v3): keeps
     /// the table at most [`ORACLE_TABLE_CAP`] positions, so one thread's oracle
     /// has a fixed memory cap.  It drops every entry whose `work` falls in the
     /// lowest power-of-two classes, the fewest classes that hold at least half
@@ -2097,7 +2096,7 @@ pub(crate) fn capture_forms_of(
 /// at most two lookups here.)
 type FutileMemo = HashMap<[u64; 2], u8, BuildHasherDefault<KeyHasher>>;
 
-/// The classical 無駄合 test of rule F2 (`docs/rules.md`, `PIPELINE_VERSION`
+/// The classical 無駄合 test of rule F2 (`PIPELINE_VERSION`
 /// 0.10.0), shared by the exact [`Solver`] and the df-pn prober
 /// ([`crate::dfpn`]) so the two engines cannot drift apart on it.
 ///
@@ -2132,7 +2131,7 @@ impl Futility {
     }
 
     /// Memoises one verdict, emptying the memo first when a new position would
-    /// take it past [`FUTILE_MEMO_CAP`] (solver v3, item 3).
+    /// take it past [`FUTILE_MEMO_CAP`] (solver v3).
     fn remember(&mut self, key: [u64; 2], verdict: u8) {
         if self.memo.len() >= self.cap {
             self.memo.clear();
@@ -2396,11 +2395,11 @@ fn hash_without_hand(pos: &Position, color: u8) -> u128 {
     })
 }
 
-/// `stats.nodesNonFutile` (owner decision 2026-09-25, `docs/rules.md` rule F):
+/// `stats.nodesNonFutile` (rule F):
 /// the number of nodes of `graph` that a path from the root of **at most
 /// `mate_ply` plies** reaches **without playing a reply flagged `useless`**.
 ///
-/// Mirrors `nonFutileNodeCount` in `packages/solver/src/index.ts`, including the
+/// Mirrors `nonFutileNodeCount` in the TypeScript solver, including the
 /// breadth-first visit, so the two agree whenever the graphs agree.  Every edge
 /// such a path uses costs one ply of the bound, so all such paths to a node have
 /// the same length, and a mate in M that needed a bound P > M to prove its 無駄合
@@ -2466,7 +2465,7 @@ impl CheckLine {
 }
 
 /// Rule F's *interposable* test, mirroring `slidingCheckLine` in
-/// `packages/solver/src/index.ts`: the defender king is attacked by exactly one
+/// the TypeScript solver: the defender king is attacked by exactly one
 /// checker, and that checker stands on a line at distance >= 2 -- which can only
 /// be a sliding attack -- with every square strictly between it and the king
 /// empty.
@@ -2562,7 +2561,7 @@ pub fn is_checking_move(position: &Position, m: Move) -> bool {
 #[cfg(test)]
 mod oracle_table_tests {
     //! The credit oracle's table entries and the pure-mate dominance table
-    //! (stage 2; Codex review of stage 2, items 1 and 6).
+    //! (stage 2).
     use super::*;
 
     /// The legal move of `pos` whose USI is `usi` (test lookup only).

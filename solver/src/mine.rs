@@ -49,9 +49,8 @@ use crate::util::{sha256_text, stable_json};
 /// Recorded in `provenance.generatorVersion` for mined candidates.
 ///
 /// `mate-mining-v2` (2026-09-14) changed what the same `--seed` produces, so a
-/// `v1` run is reproducible only at its recorded commit (`docs/generation.md`
-/// §5.1): the per-game seed no longer comes from `base + index`, which made
-/// consecutive base seeds walk the same games one apart
+/// `v1` run is reproducible only at its recorded commit: the per-game seed no longer comes from
+/// `base + index`, which made consecutive base seeds walk the same games one apart
 /// ([`crate::rng::derive_stream_seed`]), and `provenance.generatorDistribution`
 /// now names the distribution a candidate was actually drawn from rather than the
 /// `--distribution` option.
@@ -275,8 +274,7 @@ impl PolicySpec {
     /// Parses `random` or `builtin`.
     ///
     /// `usi:<command line>` (an external USI engine, one process per worker
-    /// thread) was removed on 2026-10-27 (owner,
-    /// `docs/experiments/solver-cli-audit/README.md` §8): the solver does not
+    /// thread) was removed on 2026-10-27: the solver does not
     /// drive engines.  Positions from self-play between real engines come from a
     /// separate generator outside the solver that writes the games' final
     /// positions, fed to `distill`.  Old records' `mine.policy` values stay as
@@ -593,7 +591,7 @@ impl MateHit {
 /// therefore means "forced, minimal, uniquely-started and free of yozume": rule B
 /// applies to a mined candidate exactly as it does to a published one, at every
 /// mate length since `PIPELINE_VERSION` 0.12.0 (until then from 9 plies up only
-/// under `--strict-rule-b`, P8-016, which became the default and was removed).
+/// under `--strict-rule-b`, which became the default and was removed).
 fn mate_search(
     solver: &mut Solver,
     prober: &mut Prober,
@@ -656,7 +654,7 @@ fn mate_search(
                     // The exact solve could not finish.  Under `keep` the proving
                     // bound *is* the distance; under rule F (the candidate rules
                     // read it classically) it is only an upper bound on it, so the
-                    // distance stays unknown (Codex review 2026-10-07).
+                    // distance stays unknown.
                     let (mate_ply, proving_bound) =
                         if rules.useless_mode() == crate::solver::UselessInterposition::Keep {
                             (bound, None)
@@ -844,7 +842,7 @@ fn candidate_record(
         provenance.engine_version = Some(meta.version.clone());
         provenance.engine_options_hash = Some(meta.options_hash.clone());
     }
-    // A mined candidate is project work (`docs/legal-data.md` §3): own origin,
+    // A mined candidate is project work: own origin,
     // its own id as the chain root, and no derivation steps yet.
     provenance.set_root_origin(
         crate::jsonl::ORIGIN_CLASS_OWN_GENERATED,

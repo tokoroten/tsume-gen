@@ -52,7 +52,6 @@ pub(crate) enum Command {
         /// Experimental and hidden from `--help`; using it prints a note on stderr
         /// and tags the `--emit-record` records `+x`.
         // Experimental since 2026-10-22.
-        // docs/experiments/solver-cli-audit/README.md §7.4, §8.
         #[arg(long = "no-strict-material", hide = true)]
         no_strict_material: bool,
         /// `pruned` (default; the full graph of a deep solve runs to gigabytes),
@@ -66,8 +65,7 @@ pub(crate) enum Command {
         /// solver contract).  A stdin request may override it per line with
         /// `"uselessInterposition"`.
         // `classical` is the default since 2026-10-22.
-        // Rule F: docs/rules.md.  Classical since PIPELINE_VERSION 0.10.0.  `keep` is packages/solver's default, which
-        // diff-solve.ts names explicitly.
+        // Rule F.  Classical since PIPELINE_VERSION 0.10.0.
         #[arg(long, default_value = "classical", value_parser = ["keep", "prune", "classical"])]
         useless_interposition: String,
         /// Read `{"sfen":…,"maxPly":…,"nodeBudget":…,"strictMaterial":…,
@@ -89,13 +87,12 @@ pub(crate) enum Command {
         #[arg(long, default_value_t = 8)]
         attempts: u32,
         /// Mate-search ply bound (required).
-        // Required since 2026-10-22: a forgotten bound silently judged at 11
-        // (docs/experiments/solver-cli-audit/README.md §7.3).
+        // Required since 2026-10-22: a forgotten bound silently judged at 11.
         #[arg(long)]
         max_ply: u32,
         /// Node budget of one search (required).
         // Required since 2026-10-22: a forgotten budget silently ran one or two
-        // orders of magnitude below the catalogue's (docs/experiments/solver-cli-audit/README.md §7.3).
+        // orders of magnitude below the catalogue's.
         #[arg(long)]
         node_budget: u64,
         /// Overrides the seed derived from `sourceId`.
@@ -104,7 +101,7 @@ pub(crate) enum Command {
         /// Rule D v5: up to K length-preserving reductions (other displayed
         /// main lines) as extra records after each input's main-line-preserving
         /// one.  `0` (the default) keeps one output record per input.
-        // The frozen number the catalogue runs pass is 2 (docs/rules.md).
+        // The frozen number the catalogue runs pass is 2.
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u64).range(0..=tsume_solver::reduce::LENGTH_K as u64))]
         length_k: u64,
         /// Turns rule D v5's rule B entry off: by default an input
@@ -112,11 +109,9 @@ pub(crate) enum Command {
         /// length-preserving reduction (and up to K_y - 1 more follow), each
         /// step judged by the full acceptance test;
         /// one with no step is rejected `yozume_not_reducible`.
-        // owner decision 2026-10-09 17:50 JST.
         /// Experimental and hidden from `--help`; using it prints a note on stderr
         /// and tags the `--emit-record` records `+x`.
         // Experimental since 2026-10-22.
-        // docs/experiments/solver-cli-audit/README.md §7.4, §8.
         #[arg(long = "no-rule-b-entry", hide = true)]
         no_rule_b_entry: bool,
         /// The C/G entry, the rule C / G repair.  Off by default and not part of
@@ -129,12 +124,11 @@ pub(crate) enum Command {
         /// its fixpoint: length-preserving outputs only (`reduction.entry`
         /// `rule-cg-relaxed`, `reduction.minimality` as for every reduction),
         /// or `cg_not_repairable`.  Every output is gated again by `solve`.
-        // owner decision 2026-10-10, owner-approved as a formal option 2026-11-10:
-        // the production judge repairs koma-amari and uninvolved pieces with it;
-        // the public pipeline never passes it (docs/experiments/cg-repair/README.md).
+        // The production judge repairs koma-amari and uninvolved pieces with it;
+        // the public pipeline never passes it.
         #[arg(long = "cg-entry")]
         cg_entry: bool,
-        // owner 2026-11-22: the workshop's pinned pieces and square rules.
+        // The workshop's pinned pieces and square rules.
         /// Squares whose piece is never taken off: comma-separated board
         /// squares 0-80 (`rank * 9 + file`, file 0 is USI file 9) and `81 + k`
         /// for every attacker hand unit of type `k` (`P L N S G B R`).  The
@@ -144,7 +138,6 @@ pub(crate) enum Command {
         /// emitted record's minimality is over every piece.
         #[arg(long = "keep-squares", value_parser = parse_keep_squares)]
         keep_squares: Option<tsume_solver::reduce::KeepSquares>,
-        // owner-approved 2026-09-25.
         /// Concurrent acceptance tests per record:
         /// the attempts and speculative greedy steps of one record run on this
         /// many threads, each search on its own diagram with a solver of its
@@ -170,21 +163,20 @@ pub(crate) enum Command {
     /// Exact solve, uniqueness/coverage gates, features and runtime graph.
     Solve {
         /// Mate-search ply bound (required, or `--max-ply-from-record`).
-        // Required since 2026-10-22: a forgotten bound silently judged at 11
-        // (docs/experiments/solver-cli-audit/README.md §7.3).
+        // Required since 2026-10-22: a forgotten bound silently judged at 11.
         #[arg(long, required_unless_present = "max_ply_from_record")]
         max_ply: Option<u32>,
         /// Each record's own `targetMatePly` is its bound (in place of
         /// `--max-ply`), so one run judges diagrams of every length; a record
         /// without it is an error.  Each record is what a run at
         /// `--max-ply <its targetMatePly>` gives, byte for byte.
-        // Owner 2026-11-29 (round 3: the ply groups of a batch at once, so
+        // (The ply groups of a batch at once, so
         // one group's long diagram no longer idles the cores).
         #[arg(long, conflicts_with = "max_ply")]
         max_ply_from_record: bool,
         /// Node budget of one search (required).
         // Required since 2026-10-22: a forgotten budget silently ran one or two
-        // orders of magnitude below the catalogue's (docs/experiments/solver-cli-audit/README.md §7.3).
+        // orders of magnitude below the catalogue's.
         #[arg(long)]
         node_budget: u64,
         /// Accepted and ignored: the gate's designated main line
@@ -196,8 +188,7 @@ pub(crate) enum Command {
         // Ignored since 2026-10-22; kept (and listed in --help) so callers that
         // also drive older binaries, where it is still needed, keep one command
         // line.
-        // owner 2026-10-11: the catalogue keeps a main line for every row
-        // (docs/catalog/INGEST.md).
+        // The catalogue keeps a main line for every row.
         #[arg(long)]
         emit_main_line: bool,
         /// Experimental.  Writes the certificates of rule B's unbounded
@@ -216,7 +207,7 @@ pub(crate) enum Command {
         /// verifies again; the entry says `unbounded.reused: true`.  For the
         /// second stage of a two-stage run, which asks the first stage's
         /// questions again.
-        // Owner 2026-11-29 (no duplicate unbounded work across stages).
+        // (No duplicate unbounded work across stages).
         #[arg(long)]
         rule_b_unbounded_cache_in: Vec<String>,
         /// Writes every answer rule B's unbounded ladder gives (not the
@@ -247,8 +238,8 @@ pub(crate) enum Command {
     /// -- some checking line reached `--max-ply` (or no bound-free refutation
     /// was found; a deeper mate may exist).  Measurement only: the other
     /// fields are unchanged.
-    // docs/generation.md §5.5.  cdfpn is the RL entry since 2026-10-10; split
-    // out of `solve --engine` on 2026-10-22 (docs/experiments/solver-cli-audit/README.md §7.6, §8).
+    // cdfpn is the RL entry since 2026-10-10; split
+    // out of `solve --engine` on 2026-10-22.
     Probe {
         /// `dfpn`, `exact-probe`, `cdfpn`, or the unbounded no-mate prover
         /// (`unbounded-rulef`: rule F's counting; `unbounded-dominance`: plain
@@ -290,7 +281,7 @@ pub(crate) enum Command {
     ReduceAccepted {
         /// Node budget of one search (required).
         // Required since 2026-10-22: a forgotten budget silently ran one or two
-        // orders of magnitude below the catalogue's (docs/experiments/solver-cli-audit/README.md §7.3).
+        // orders of magnitude below the catalogue's.
         #[arg(long)]
         node_budget: u64,
         /// Randomised greedy orders; the fewest-piece result wins.
@@ -301,7 +292,6 @@ pub(crate) enum Command {
         /// `0` (the default) keeps one output record per input.
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u64).range(0..=tsume_solver::reduce::LENGTH_K as u64))]
         length_k: u64,
-        // owner-approved 2026-09-25.
         /// Concurrent acceptance tests per record:
         /// the attempts and speculative greedy steps of one record run on this
         /// many threads, each search on its own diagram with a solver of its
@@ -337,7 +327,6 @@ pub(crate) enum Command {
         // Spec 10.4.
         #[arg(long, default_value_t = 16)]
         attempts: u32,
-        // docs/generation.md §2.6.
         /// Opt in to `distill-v2`: rule B relaxed
         /// on chain steps and one `relocate` (operator f, the rule-C repair).
         /// **Off by default** -- without it `distill` reproduces `distill-v1`
@@ -349,7 +338,7 @@ pub(crate) enum Command {
         /// carries the variant's own `matePly`, and the provenance records
         /// `allowLengthChange: true`.  **Off by default**: without it the length
         /// stays the source's.
-        // owner 2026-10-29, for sources whose fixed-length distill found nothing;
+        // For sources whose fixed-length distill found nothing;
         // without it the output is byte for byte the same as before the flag
         // came back.
         #[arg(long)]
@@ -364,8 +353,7 @@ pub(crate) enum Command {
         #[arg(long, value_parser = tsume_solver::jsonl::ORIGIN_CLASSES)]
         origin_class: Option<String>,
         /// Mate-search ply bound (required).
-        // Required since 2026-10-22: a forgotten bound silently judged at 11
-        // (docs/experiments/solver-cli-audit/README.md §7.3).
+        // Required since 2026-10-22: a forgotten bound silently judged at 11.
         #[arg(long)]
         max_ply: u32,
         #[arg(long, default_value_t = 250_000)]
@@ -381,7 +369,6 @@ pub(crate) enum Command {
         /// (default) or `dfpn`.  The
         /// emitted record's verdict, graph and stats always come from the exact
         /// solver.
-        // docs/generation.md §5.5.
         #[arg(long, default_value = "exact", value_parser = ["exact", "dfpn"])]
         probe: String,
         /// Node budget of one df-pn probe.  Ignored with `--probe exact`.
@@ -464,7 +451,7 @@ pub(crate) enum Command {
     /// solved-stage records for every `k + 2` predecessor, accepted or rejected.
     Extend {
         /// Node budget of one candidate's publishing gate (required).
-        // Required since 2026-10-22 (docs/experiments/solver-cli-audit/README.md §7.3).
+        // Required since 2026-10-22.
         #[arg(long)]
         node_budget: u64,
         /// Ply bound used to measure k when the input record does not carry it.
@@ -472,7 +459,6 @@ pub(crate) enum Command {
         source_max_ply: u32,
         /// `accepted` (default), `all`, or `candidates` (enumerate only, no
         /// search: the input of a candidate ranker).
-        // The ranker: tools/reverse-ranker/score.py.
         #[arg(long, default_value = "accepted", value_parser = ["accepted", "all", "candidates"])]
         emit: String,
         /// JSONL verification order: one `{"parentSourceId", "candidateIndex",
@@ -551,7 +537,6 @@ pub(crate) enum Command {
         prestrip: bool,
         /// Engine behind mate detection: `exact` (default) or `dfpn`.
         /// `strictValid` always comes from the exact solver.
-        // docs/generation.md §5.5.
         #[arg(long, default_value = "exact", value_parser = ["exact", "dfpn"])]
         probe: String,
         /// Node budget of one df-pn probe.  Ignored with `--probe exact`.
@@ -576,7 +561,6 @@ pub(crate) enum Command {
     },
 }
 
-// owner order 2026-10-10 22:30 JST, docs/experiments/reduce-negatives/README.md.
 /// `--emit-negatives` ([`tsume_solver::negatives`]):
 /// the diagrams the reducer judged and refused, written to a side file.  Off by
 /// default; the main output is byte-identical with it on or off.
@@ -626,8 +610,6 @@ impl NegativesArgs {
         })
     }
 }
-
-// owner 2026-10-17.
 /// `--emit-budget-outs` ([`tsume_solver::reduce::budget_outs_begin`]):
 /// every reducer check whose final answer ran out of its budget, per input,
 /// written to a side file.  Off by default; the main output, the records and
@@ -645,9 +627,6 @@ pub(crate) struct BudgetOutsArgs {
     #[arg(long)]
     pub(crate) emit_budget_outs: Option<String>,
 }
-
-// owner 2026-10-12; docs/catalog/INGEST.md
-// §6, tools/catalog/record.py, tools/catalog/ingest.py.
 /// `--emit-record`: one side record of every diagram the publishing gate
 /// judged, written to a side file in input order.  Off by default; the main
 /// output is byte-identical with it on or off ([`tsume_solver::catalog_record`]).
@@ -663,7 +642,7 @@ pub(crate) struct RecordArgs {
     /// file instead of the `--emit-record` file, in input order.  Without it
     /// they stay in the records' file.  A gate whose prober or construction
     /// ran out of budget lands here too.
-    // 2026-10-27, for the escalation queue.  Since 1.4.0 (owner 2026-11-05)
+    // 2026-10-27, for the escalation queue.  Since 1.4.0
     // the prober / construction budget-outs too: the one-thread full-width
     // search no longer solves them again on the same budget.
     #[arg(long)]
@@ -676,7 +655,6 @@ pub(crate) struct RecordArgs {
     /// `unknown`).  The tags `+x` and `+pdfpn` are appended either way.
     #[arg(long)]
     pub(crate) record_solver_id: Option<String>,
-    // docs/catalog/CATALOG_ORIGINS.md §3.4.
     /// The record's `producedBy`: who or what made the diagrams.  Required
     /// with `--emit-record`.
     // producer.producedBy.  An input record's extra.catalogProducer object
@@ -818,7 +796,6 @@ pub(crate) enum FirstArg {
 pub(crate) struct PositionParallel {
     /// The exact search's transposition table: `exact` (default) or
     /// `compact` (opt-in): 22 bytes per node
-    // compact: owner instruction 2026-10-15.
     /// (128-bit key, id, verdict) and no search graph, the solution region
     /// rebuilt by a second pass; the output is identical.
     #[arg(long, default_value = "exact", value_parser = parse_table_mode)]
@@ -828,7 +805,7 @@ pub(crate) struct PositionParallel {
     /// prober asked and `P - 1` helper threads of its own run a parallel
     /// df-pn with virtual proof numbers over one lock-free shared
     /// transposition table.  `1` (default) is the one-thread prober.
-    // Opt-in since 2026-10-16 (docs/experiments/par-dfpn/README.md); 1 is
+    // Opt-in since 2026-10-16; 1 is
     // byte-identical to before.
     /// With `P > 1` every resolved verdict (status, reasons, mate length,
     /// solution, main line) is the one-thread prober's; what may differ is
@@ -846,7 +823,7 @@ pub(crate) struct PositionParallel {
     /// of budget leaves the diagram unresolved (`rule_b_budget_exhausted`).
     /// Another value than the default changes verdicts, and `--emit-record`
     /// records then carry `+bd<N>` after the solver id.
-    // PIPELINE_VERSION 0.18.0, owner 2026-11-26 (rule B follows the
+    // PIPELINE_VERSION 0.18.0 (rule B follows the
     // convention); the cap counts from the diagram since 2026-11-27.
     #[arg(long, default_value_t = tsume_solver::rule_b_deep::RULE_B_DEEP_CAP)]
     pub(crate) rule_b_deep_cap: u32,
@@ -856,7 +833,7 @@ pub(crate) struct PositionParallel {
     /// of the unbounded prover, and one it does not prove never mate leaves
     /// the diagram unresolved.  Changes verdicts: `--emit-record` records
     /// carry `+bb`.
-    // owner 2026-11-28 (Codex review r3): the bounded variant (the rule until
+    // Since 2026-11-28 the bounded variant (the rule until
     // then) becomes a stamped test/diff-only mode, which the catalogue ingest
     // refuses without --allow-rule-b-variant.
     #[arg(long)]
@@ -885,9 +862,8 @@ pub(crate) struct PositionParallel {
     /// any `--threads` up to 16; a function of the position and budget), not
     /// the one-prover ladder's: records carry `+ubs` and `unbounded.split`.
     /// Off by default (the one-thread ladder, byte for byte).
-    // Owner 2026-11-29 ("low rungs single-thread, high rungs multi-thread";
-    // the speed-up of threads inside one prover is not linear, so the work
-    // is split into independent jobs: reports/work/ubpar-1129/REPORT.md).
+    // (Low rungs on one thread, high rungs on many; the speed-up of threads inside one prover is
+    // not linear, so the work is split into independent jobs).
     #[arg(long)]
     pub(crate) rule_b_unbounded_split: bool,
     /// Rule B's unbounded ladder: the wrong checks of one diagram climb it at
@@ -912,7 +888,7 @@ pub(crate) struct PositionParallel {
     /// dominance, their weaker hands).  Every answer is still the composed,
     /// verified `nm2` / `m1`; which questions end unknown may change with the
     /// threads (timing), a certified verdict never.  Records carry `+ubsh`.
-    // Owner 2026-11-29 (only the unknown set may vary with the threads).
+    // (Only the unknown set may vary with the threads).
     #[arg(long)]
     pub(crate) rule_b_unbounded_split_share: bool,
     /// Rule B's unbounded provers alive at once (one a check's ladder, each
@@ -929,8 +905,7 @@ pub(crate) struct PositionParallel {
     /// most 5 GB a thread (a thread holds one prover at a time), at least
     /// 4 GB (`tsume_solver::sysmem::default_memory_gb`; 16 when the OS does
     /// not say).  A value given here wins.
-    // Owner 2026-11-29 (bench200 peaked at 20.2 GB; the PC keeps 5 GB free);
-    // the default from the machine the same day.
+    // 2026-11-29: the default from the machine the same day.
     #[arg(long)]
     pub(crate) rule_b_unbounded_memory_gb: Option<u64>,
     /// Each check's unbounded ladder spends at most this many nodes (over
@@ -941,8 +916,7 @@ pub(crate) struct PositionParallel {
     /// The provers' memory permits count the capped budgets, so more run at
     /// once.  For the first stage of a two-stage run.  Records carry
     /// `+ubcap<N>`.  0 (the default): off.
-    // Owner 2026-11-29, round 4 ("long problems stop at stage 1 after a
-    // while and go on in stage 2"; nodes, not time).
+    // (Long problems stop at stage 1 and go on in stage 2.)
     #[arg(long, default_value_t = 0)]
     pub(crate) rule_b_unbounded_stage_cap: u64,
     /// The superior repetition in the unbounded ladder's plain mode (D2,
@@ -954,7 +928,6 @@ pub(crate) struct PositionParallel {
     /// unrolled until the defender cannot pay (else unknown).  The rule F
     /// modes (F20, C20, C50) do not use it.  Records carry `+ubpump`.  Off by
     /// default.
-    // Owner 2026-11-29, round 5.
     #[arg(long)]
     pub(crate) rule_b_unbounded_pump: bool,
     /// The lazy interposition drops in every mode of the unbounded ladder: a
@@ -967,8 +940,8 @@ pub(crate) struct PositionParallel {
     /// as 1; records carry `+uld2`.  `=1` (or the flag alone): version 1, the
     /// pn of the expanded children only; records carry `+uld`.  `=0`: off (no
     /// tag).
-    // Owner 2026-11-29 (after KomoringHeights v0.5.0's description); version
-    // 2 the same day; version 2 the default the same day (「切り替えなさい」).
+    // 2026-11-29 (after KomoringHeights v0.5.0's description); version
+    // 2 the same day; version 2 the default the same day.
     #[arg(long, num_args = 0..=1, default_value_t = tsume_solver::rule_b_deep::LAZY_DROPS_DEFAULT,
           default_missing_value = "1", require_equals = true,
           value_parser = clap::value_parser!(u8).range(0..=2))]
@@ -983,7 +956,7 @@ pub(crate) struct PositionParallel {
     /// `=2` (the default): the defender's moves only, `+ulpd`; `=0` or
     /// `--no-rule-b-unbounded-lazy-promo`: off (no tag).  The later of the
     /// two flags wins.
-    // Owner 2026-11-29, round 6; the default the same day;
+    // 2026-11-29; the default the same day;
     // version 2 the default in round 8 (2026-11-30: the attacker's delay hid
     // mates).
     #[arg(long, num_args = 0..=1, default_value_t = tsume_solver::rule_b_deep::LAZY_PROMO_DEFAULT,
@@ -1006,7 +979,7 @@ pub(crate) struct PositionParallel {
     /// plies deep, counted from the node that defers (the deepest path depth
     /// of this prover's own descents through that child, over its visits;
     /// records `+ulfd<N>`).  10 by default; 0 off.
-    // The owner's depth trigger, round 8, 2026-11-30.
+    // The depth trigger.
     #[arg(long, default_value_t = tsume_solver::rule_b_deep::LAZY_FALLBACK_DEFAULT.depth)]
     pub(crate) rule_b_unbounded_lazy_fallback_depth: u32,
     /// With a lazy delay on, a group's next deferred move is expanded also
@@ -1036,7 +1009,7 @@ pub(crate) struct PositionParallel {
     /// (bench200 A-B-A at 16 threads, 24 GB: weighted CPU 7.6 ->
     /// 4.5 s a row, the same verdicts); `before` is round 9.
     // Round 9 and ubfast, 2026-11-30.
-    // One flag a feature (owner 2026-11-30): the budget is
+    // One flag a feature: the budget is
     // `UNBOUNDED_FIRST_NODES`; tests set others with
     // `set_unbounded_first_for_tests`.
     #[arg(long, value_enum, default_value_t = FirstArg::Only)]
@@ -1064,7 +1037,6 @@ pub(crate) struct PositionParallel {
     /// more than 100 replies goes to our ladder.  Needs
     /// `--rule-b-oracle-id`; records carry `+kh<id>n<nodes>h<MB>f<rulef>a<per mille>`
     /// and `ruleBWrongChecks` version 8.  Off by default.
-    // owner 2026-11-30 (docs/experiments/rejudge-kh/README.md).
     #[arg(long, value_parser = leak_str)]
     pub(crate) rule_b_oracle: Option<&'static str>,
     /// The oracle's build id (the fork's commit, `[0-9A-Za-z]+`), written into
@@ -1097,7 +1069,6 @@ pub(crate) struct PositionParallel {
     /// to run (its verdicts are sound; ours are re-proved as at 1); its
     /// certificates are asked again on a one-thread process.  Written into
     /// the solver id (`t<N>`) when not 1.
-    // owner 2026-12-01.
     #[arg(long, default_value_t = 1,
           value_parser = clap::value_parser!(u32).range(1..=256))]
     pub(crate) rule_b_oracle_threads: u32,
@@ -1127,7 +1098,6 @@ pub(crate) struct PositionParallel {
     /// `evidence: "kh"`) except the list's first 10, re-proved by our
     /// bounded prover.  Verdicts are unchanged.  Needs `--rule-b-oracle`;
     /// records carry `+enum`.
-    // owner 2026-12-01, docs/catalog/YOZUME_LIST.md.
     #[arg(long)]
     pub(crate) rule_b_enumerate: bool,
     /// `--rule-b-enumerate`: the oracle's node budget a question of the
@@ -1147,7 +1117,6 @@ pub(crate) struct PositionParallel {
     /// asked about, as `extra.ruleBProofTrees` (and `--emit-record`'s
     /// `judgement.rejudge.ruleBProofTrees`).  Measurement only: verdicts and
     /// every other byte are unchanged.  Off by default.
-    // Owner 2026-11-27 ("3はオプションで入れましょう").
     #[arg(long)]
     pub(crate) rule_b_emit_proof_trees: bool,
     /// Writes the uchifuzume (pawn-drop mate) routes of every solved diagram
@@ -1161,8 +1130,8 @@ pub(crate) struct PositionParallel {
     /// avoid uchifuzume, with their gaps).  The record also gets the routes'
     /// cost, `judgement.uchifuzumeCpuMs`.  Measurement only: verdicts and
     /// every other byte are unchanged.  Off by default.
-    // Owner 2026-11-28 (the full re-judge's uchifuzume flag, kinds, gap; the
-    // re-judge fills the features in one pass, no separate backfill).
+    // (The full re-judge's uchifuzume flag, kinds, gap; the re-judge
+    // fills the features in one pass, no separate backfill).
     #[arg(long)]
     pub(crate) emit_uchifuzume: bool,
     /// The node cap of one tree of `--rule-b-emit-proof-trees`; a tree cut
@@ -1439,8 +1408,8 @@ impl PositionParallel {
     /// Refuses (exit 2) what these options cannot run: the leaf search off
     /// (`TSUME_CDFPN_LEAF=0`, the diff checks only) runs on one prober thread
     /// (1.0.0: the parallel loop always keeps its children's numbers).
-    /// [`run`] calls it before a command opens any output (Codex review of
-    /// 1.0.0 R1: refused later, `--emit-record` and the other side files were
+    /// [`run`] calls it before a command opens any output (refused
+    /// later, `--emit-record` and the other side files were
     /// already truncated).
     /// `--rule-b-oracle` and its options (`None`: off, or the bounded
     /// variant, which asks no unbounded question).
@@ -1564,7 +1533,7 @@ pub(crate) const PDFPN_TAG: &str = "+pdfpn";
 // The solver-id tag of `--rule-b-unbounded-split` (rule B's expensive
 // unbounded rungs asked split into jobs: other verdicts than the one-prover
 // ladder's where a budget runs out, certified all the same).  Not one of
-// the catalogue's refused rule-B variants (`tools/catalog/record.py`
+// the catalogue's refused rule-B variants (the catalogue's `record.py`
 // `RULE_B_VARIANT_RE` takes `+ub<digits>` only).
 pub(crate) const SPLIT_TAG: &str = "+ubs";
 
@@ -1698,8 +1667,6 @@ pub(crate) fn parse_ply_range(text: &str) -> Result<(u32, u32)> {
     }
     Ok((low, high))
 }
-
-// docs/experiments/solver-cli-audit/README.md §5.
 /// The CLI surface snapshot:
 /// every subcommand's every option -- name, value or flag, default, possible
 /// values, hidden -- as one deterministic line each, compared with

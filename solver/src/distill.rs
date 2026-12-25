@@ -6,11 +6,10 @@
 //! reducer only ever deletes a board piece and hands it to the defender, while
 //! distillation also decides **who keeps the absent material**.
 //!
-//! That extra degree of freedom is the point.  Under the frozen strict convention
-//! (`docs/rules.md`) every non-king piece missing from the board and from the
-//! attacker's hand goes to the *defender's* hand, so a fully stocked defender can
-//! interpose or capture its way out of almost every distant check.  Empirically
-//! this makes 5-ply-and-longer mates extremely rare in random search.  Therefore
+//! That extra degree of freedom is the point.  Under the frozen strict convention every non-king
+//! piece missing from the board and from the attacker's hand goes to the *defender's* hand, so a
+//! fully stocked defender can interpose or capture its way out of almost every distant check.
+//! Empirically this makes 5-ply-and-longer mates extremely rare in random search.  Therefore
 //! the allocation of absent material is a first-class variant operator here, not
 //! an afterthought:
 //!
@@ -31,7 +30,7 @@
 //! the hand is as much a reduction as clearing the board.  Operator e is not
 //! optional -- rule A says a published diagram has no attacker king.
 //!
-//! # Operator f, and why rule C needs it (`reports/distill-rule-c-2026-09-14.md`)
+//! # Operator f, and why rule C needs it
 //!
 //! Operators a-e conserve one quantity exactly.  Write the attacker's hand at the
 //! terminal mate of the designated main line as
@@ -67,8 +66,8 @@
 //! `--distill-v2` turns on both).  With both off this module takes the same search
 //! decisions and writes the same bytes `distill-v1` did for the same arguments,
 //! down to the absent JSON keys and the `distill-v1` version string
-//! ([`DistillOptions::version`]).  `reports/distill-rule-c-2026-09-14.md` §3.5 is
-//! the byte-for-byte check against a binary built from the base commit.
+//! ([`DistillOptions::version`]).  Checked byte for byte
+//! against a binary built from the base commit.
 //!
 //! # The frozen rules
 //!
@@ -94,9 +93,8 @@
 //! depends on how many plies the bound leaves (`exact_validate_with_rules`).  The
 //! catalogue judges every row at its own mate length (`solve --max-ply
 //! <matePly>`), so a record the wider solve accepts can carry a piece rule G calls
-//! inert there.  `docs/experiments/distill-rule-g/README.md` is the case that
-//! found it: a 7-ply record of `distill --max-ply 9` whose defender knight on 8a
-//! refutes a wrong check only at bound 9.
+//! inert there.  The case that found it: a 7-ply record of `distill --max-ply 9` whose defender
+//! knight on 8a refutes a wrong check only at bound 9.
 //!
 //! Every accepted record therefore also passes the gate at its mate length, at
 //! the run's node budget, and with rule D on (the default) is minimal there: no
@@ -166,7 +164,7 @@ use crate::validate::{validate_position, ValidateOptions};
 pub const DISTILL_VERSION: &str = "distill-v1";
 
 /// The version stamped when any `distill-v2` path is enabled; see
-/// [`DISTILL_VERSION`] and `reports/distill-rule-c-2026-09-14.md`.
+/// [`DISTILL_VERSION`].
 pub const DISTILL_VERSION_V2: &str = "distill-v2";
 
 /// Which variant operator was applied.
@@ -445,7 +443,7 @@ impl DistillOptions {
 
     /// Rules every *recorded* variant must satisfy: `TsumeRules::puzzle()` --
     /// A, B, C and G -- exactly as `distill-v1` judges them, rule B at every mate
-    /// length since `PIPELINE_VERSION` 0.12.0 (what `--strict-rule-b`, P8-016, did
+    /// length since `PIPELINE_VERSION` 0.12.0 (what `--strict-rule-b`, did
     /// before it became the default and was removed).  The reductions run under
     /// these rules too, so reducing a yozume-free diagram never creates yozume.
     /// `distill-v2` relaxes rule B on chain *steps* only
@@ -456,8 +454,8 @@ impl DistillOptions {
 
     /// Rules used while stepping: A, C and G relaxed so the king, hand and
     /// removal operators can make progress, and -- since `distill-v2` -- B as
-    /// well, for the reason measured in `reports/distill-rule-c-2026-09-14.md` §2
-    /// and spelled out on [`TsumeRules::allow_yozume`]: a mined long mate carries
+    /// well, for the reason
+    /// spelled out on [`TsumeRules::allow_yozume`]: a mined long mate carries
     /// yozume on its own main line (15 of 15 at eleven plies, 58 of 64 at nine),
     /// and thinning the diagram is what removes it, so a chain gated on rule B
     /// cannot take its first step.  Every *recorded* variant is still gated on
@@ -635,7 +633,7 @@ pub struct RuleRejections {
     /// `min(leftover, captures)` per refusal.  The rest came from the variant's
     /// root hand, which operators b, c, d and the tightening pass can reach and
     /// which operator f cannot help with.  This split is what
-    /// `reports/distill-rule-c-2026-09-14.md` §2 measures the operator set against.
+    /// the operator set was measured against.
     pub koma_amari_from_captures: u64,
     /// Rule G, `inert_attacker_piece` or `inert_defender_piece` (either counts
     /// once per refusal).
@@ -2127,7 +2125,7 @@ fn same_diagram(a: &Option<String>, b: &Option<String>) -> bool {
 }
 
 /// Rule D behind a published variant, at `bound`: no useless piece, not the
-/// fewest pieces (owner 2026-09-19) -- one greedy attempt plus the fixpoint
+/// fewest pieces -- one greedy attempt plus the fixpoint
 /// sweep guarantees it.
 fn publish_reduce_options(bound: u32, options: &DistillOptions) -> ReduceOptions {
     ReduceOptions {
@@ -2242,7 +2240,7 @@ fn distill_record_folding(
         return Ok(vec![record.clone()]);
     }
     let position = crate::stages::record_position(record)?;
-    // `docs/legal-data.md` §3: every variant inherits its source's origin set, so
+    // Provenance: every variant inherits its source's origin set, so
     // a source that states no origin can produce no publishable variant.  The
     // result is rejected, never defaulted to `own`; the reason and stage match
     // what `validate` writes for the same defect.
@@ -2436,7 +2434,7 @@ fn validated_variant_record(
 ) -> PipelineRecord {
     let variant = context.variant;
     let sfen = to_sfen(&variant.position);
-    // `docs/legal-data.md` §3: the copy carries the source's `originClass`,
+    // Provenance: the copy carries the source's `originClass`,
     // `origins` and `rootSourceId` - a derivation with one input copies the
     // set - and this step appends itself to the lineage.  The first entry is
     // therefore the original candidate, which is what `originalCandidateId`
@@ -2738,8 +2736,7 @@ mod tests {
     }
 
     /// A 5-ply row of the yane7 run (`cat-66b8e543…`) that rule D leaves alone
-    /// at bound 7 and reduces at its mate length
-    /// (`docs/experiments/distill-rule-g/README.md` §6).
+    /// at bound 7 and reduces at its mate length.
     const NOT_MINIMAL_AT_MATE_LENGTH: &str = "9/1+R7/6p1k/8p/9/7N1/9/9/9 b BGrb3g4s3n4l16p 1";
 
     /// One negatives event, for comparing two runs.
@@ -2843,10 +2840,9 @@ mod tests {
         assert_eq!(distill["reduce"]["outcome"], "reduced");
         // The wider reduction's events, then the republication's -- the same
         // reduction as the check's, reported once.  On this budget a check of
-        // the wider reduction (bound 7) runs out, and since the early stop
-        // (owner 2026-10-25) a stopped reduction hands over no event: only the
-        // republication's remain, and the check's copy is not among them.
-        // (The budget was 4,000,000 until the prober's leaf search of
+        // the wider reduction (bound 7) runs out, and since the early stop a stopped reduction
+        // hands over no event: only the republication's remain, and the check's copy is not among
+        // them. (The budget was 4,000,000 until the prober's leaf search of
         // 2026-10-26 made the wider check finish within it; at 600,000 it runs
         // out again, while 300,000 is too small to accept the source at all.)
         assert!(events.ends_with(&check));

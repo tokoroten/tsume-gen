@@ -1,7 +1,7 @@
 //! JSONL pipeline stages: `validate`, `reduce`, `solve`.
 //!
 //! Each function mutates a [`PipelineRecord`] exactly as the corresponding
-//! TypeScript stage in `tools/puzzle-pipeline/src/stages.ts` does, so a Rust
+//! TypeScript stage does, so a Rust
 //! stage can replace a TypeScript stage anywhere in the pipe.
 
 use anyhow::Result;
@@ -23,8 +23,8 @@ use crate::strict_material;
 use crate::util::{seed_from_hex_prefix, sha256_text};
 use crate::validate::{validate_position, Issue, ValidateOptions};
 
-/// The one rejection reason origin provenance has (`docs/legal-data.md` §3).
-/// `tools/puzzle-pipeline/src/util.ts` `MISSING_ORIGIN_REASON` spells it
+/// The one rejection reason origin provenance has.
+/// the TypeScript pipeline's `MISSING_ORIGIN_REASON` spells it
 /// identically, and both implementations reject with it *alone*.
 pub const MISSING_ORIGIN_REASON: &str = "missing_origin";
 
@@ -33,9 +33,9 @@ pub const MISSING_ORIGIN_REASON: &str = "missing_origin";
 pub const MISSING_ORIGIN_MESSAGE: &str =
     "provenance must carry originClass, a non-empty origins and rootSourceId (solver/README.md, Provenance)";
 
-/// Rule B's two reason codes (`docs/rules.md`): the root and the deeper attack
+/// Rule B's two reason codes: the root and the deeper attack
 /// nodes of the main-line region `R`.  Same spelling as `RULE_B_REASONS` in
-/// `tools/puzzle-pipeline/src/stages.ts`.
+/// the TypeScript pipeline.
 pub const RULE_B_REASONS: [&str; 2] = ["first_move_not_unique", "yozume_in_main_line"];
 
 /// A `solve` rejection whose every reason is rule B's: the diagram is a proven
@@ -57,7 +57,7 @@ pub fn validate_stage(record: &mut PipelineRecord) {
     if record.rejection.is_some() {
         return;
     }
-    // `docs/legal-data.md` §3: a row whose origin is not stated is rejected at the
+    // Provenance: a row whose origin is not stated is rejected at the
     // stage boundary, never repaired with a default.  The check runs before the
     // SFEN is even parsed, so `missing_origin` is always the sole reason and both
     // implementations agree on the string and its position without further rules.
@@ -143,7 +143,7 @@ pub struct ReduceStageOptions {
 /// The lineage `tool` of a length-preserving reduction's record.
 pub const REDUCE_TOOL: &str = "reduce";
 
-/// Rule D v5 (`PIPELINE_VERSION` 0.13.0, `docs/rules.md` "Reduction v5"):
+/// Rule D v5 (`PIPELINE_VERSION` 0.13.0, "Reduction v5"):
 /// seeded multi-order greedy piece removal, in two kinds.
 ///
 /// `record` becomes the **main-line-preserving** reduction (`reduction.kind =
@@ -198,7 +198,7 @@ fn reduce_stage_inner(
     let original = parse_sfen(&normalized_sfen)?;
     // `--keep-squares` naming this record's attacker king: rule A deletes the
     // king first, so the keep cannot be honoured, and the run stops rather
-    // than quietly dropping it (Codex review 2026-11-22).
+    // than quietly dropping it.
     if let Some(square) = options
         .reduce
         .keep
@@ -347,7 +347,7 @@ impl ReductionStamp {
         // record since 2026-10-22 does: its `minimality` says the fixpoint is not
         // proven, and readers go by that).  Until 0.12.0 the
         // entry was `reduce:greedy-multiseed-<attempts>[-fixpoint]-v3` (with a
-        // `-strict-b` infix for `--strict-rule-b`, P8-016); records written
+        // `-strict-b` infix for `--strict-rule-b`); records written
         // before keep it.
         record.provenance.transformations.push(format!(
             "reduce:{kind}-multiseed-{}-fixpoint-v5",
@@ -581,8 +581,7 @@ pub struct SolveStageReport {
     /// part of the TS<->Rust byte-identity contract.  It is here because the
     /// published graph is the pruned runtime graph, from which the `Clean`-first
     /// walk cannot be reconstructed -- a caller that derives its own line from
-    /// that graph gets a different, possibly koma-amari line
-    /// (`docs/web/generate/DESIGN.md` §12).
+    /// that graph gets a different, possibly koma-amari line.
     pub main_line: Vec<String>,
     /// Pieces left in the attacker's hand at the end of `main_line`.
     pub leftover_hand: usize,
@@ -615,9 +614,8 @@ pub struct SolveStageReport {
 }
 
 /// Solver v3 item 1 in the publishing gate
-/// ([`crate::reduce::constructed_validation`]).  **On by default** (owner
-/// decision 2026-10-09 23:00 JST): the verdict, the main line and the pruned
-/// graph's shape are the full-width gate's, while the published node counts,
+/// ([`crate::reduce::constructed_validation`]).  **On by default**: the verdict, the main line and
+/// the pruned graph's shape are the full-width gate's, while the published node counts,
 /// features and graph ids become the construction's, and the record says so
 /// with `stats.nodesKind: "prober"` (the rating reads it,
 /// `DIFFICULTY_MODEL_VERSION` 4).  The CLI turns it off for
@@ -625,9 +623,8 @@ pub struct SolveStageReport {
 /// prober or the construction runs out of budget, the gate's answer is a
 /// budget-out (`solver_budget_exhausted`, `incomplete_response_graph`: status
 /// `unknown`, `--emit-unresolved`); since solver 1.4.0 the one-thread
-/// full-width gate is no longer run again on the same budget (owner
-/// 2026-11-05, in line with the owner's rule of 2026-10-23: no re-run on one thread).
-/// With `TSUME_SOLVE_CONSTRUCT=0` the full-width gate is the gate, as before.
+/// full-width gate is no longer run again on the same budget. With `TSUME_SOLVE_CONSTRUCT=0` the
+/// full-width gate is the gate, as before.
 static SOLVE_CONSTRUCT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Whether [`SOLVE_CONSTRUCT`] is on: the publishing gate, and the measurements
@@ -863,11 +860,10 @@ fn solve_stage_gate_checked(
     else {
         report.reasons = exact.reasons.clone();
         match (exact.result.distance, exact.first_move) {
-            // Rejected by rule B alone (owner 2026-10-09, "the solver should say
-            // there is yozume"): the solution is written as on acceptance, so a
+            // Rejected by rule B alone: the solution is written as on acceptance, so a
             // reader gets the mate length, the main-line region's graph and its
             // counters from the record itself.  `stats.nodesNonFutile` stays
-            // accepted-only (owner decision 2026-09-25), and the verdict is the
+            // accepted-only, and the verdict is the
             // `rejection` below, unchanged.  Same in the TypeScript `solveStage`.
             (Some(distance), Some(first_move)) if rule_b_only(&exact.reasons) => {
                 let proof = prober.then(|| proof_for(distance));
@@ -876,8 +872,8 @@ fn solve_stage_gate_checked(
                 )));
             }
             // A failed re-solve keeps an earlier `solution` as it always has, minus
-            // `stats.nodesNonFutile`, which only an accepted record carries (owner
-            // decision 2026-09-25); the TypeScript `solveStage` does the same.
+            // `stats.nodesNonFutile`, which only an accepted record carries; the TypeScript
+            // `solveStage` does the same.
             _ => {
                 if let Some(solution) = record.solution.as_mut() {
                     solution.stats.nodes_non_futile = None;
@@ -937,12 +933,12 @@ fn published_solution(
         mate_ply: distance,
         unique_first_move: exact.unique_first_move,
         first_move: first_move.to_string(),
-        // Rule B (docs/rules.md): `yozumeAllowed` said whether the length
+        // Rule B: `yozumeAllowed` said whether the length
         // exempted this puzzle (0.7.0-0.11.0, 9 plies and longer).  Since 0.12.0
         // rule B applies at every length, so it is always `false`; the field
         // stays for format compatibility.  The two counters say how wide the
         // main-line region is.  Key order is part of the TS<->Rust byte-identity
-        // contract -- `tools/puzzle-pipeline/src/stages.ts` `solveStage` builds
+        // contract -- the TypeScript pipeline's `solveStage` builds
         // these three in the same place.
         yozume_allowed: false,
         attacker_branch_nodes: exact.attacker_branch_nodes as u64,
@@ -988,7 +984,7 @@ pub fn stats_to_json(stats: &SolveStats) -> SolveStatsJson {
 /// classical df-pn prober's node count, `stats.cacheHits` the construction's
 /// transpositions, and `stats.nodesNonFutile` and the features are counted on
 /// the constructed graph.  Same spelling as `NODES_KIND_PROBER` in
-/// `tools/puzzle-pipeline/src/stages.ts`.  Only with the prober's leaf search
+/// the TypeScript pipeline.  Only with the prober's leaf search
 /// off (`TSUME_CDFPN_LEAF=0`) since 2026-10-27: otherwise
 /// [`NODES_KIND_PROBER_LEAF3`].
 pub const NODES_KIND_PROBER: &str = "prober";
@@ -997,23 +993,21 @@ pub const NODES_KIND_PROBER: &str = "prober";
 /// leaf search on and its loop reading every child from the table before each
 /// descent (2026-10-26 to 10-27): its node counts are smaller than
 /// [`NODES_KIND_PROBER`]'s, so the rating maps them with their own table
-/// (owner 2026-10-27, `DIFFICULTY_MODEL_VERSION` 6).  No longer written
+/// (`DIFFICULTY_MODEL_VERSION` 6).  No longer written
 /// (1.0.0; `TSUME_CDFPN_REREAD=1` is gone); kept for the records that carry it.
 pub const NODES_KIND_PROBER_LEAF3: &str = "prober-leaf3";
 
 /// `stats.nodesKind` of a solution whose one-thread prober kept its
-/// children's numbers ([`crate::cdfpn::child_cache`], 2026-10-27 to 10-28;
-/// owner: node counts may change, the rating maps each kind with its own
-/// table).  No longer written on one thread (1.0.0; `TSUME_CDFPN_EPS=0` is
-/// gone); kept for the records that carry it.  A parallel prober still writes
-/// it with [`NODES_KIND_PAR_SUFFIX`].
+/// children's numbers ([`crate::cdfpn::child_cache`], 2026-10-27 to 10-28; node counts may change,
+/// the rating maps each kind with its own table).  No longer written on one thread (1.0.0;
+/// `TSUME_CDFPN_EPS=0` is gone); kept for the records that carry it.  A parallel prober still
+/// writes it with [`NODES_KIND_PAR_SUFFIX`].
 pub const NODES_KIND_PROBER_V2: &str = "prober-v2";
 
 /// `stats.nodesKind` of a solution whose one-thread prober, besides keeping
 /// its children's numbers, searched a child until it passed the second-best
 /// sibling by a quarter (the 1+ε threshold, since 2026-10-28; node counts
-/// 0.84-1.00 of [`NODES_KIND_PROBER_V2`]'s by mate length,
-/// `docs/experiments/solver-scaling/README.md` §15.8).  A parallel prober does
+/// 0.84-1.00 of [`NODES_KIND_PROBER_V2`]'s by mate length).  A parallel prober does
 /// not use it (its kind stays `prober-v2-par`).
 pub const NODES_KIND_PROBER_V3: &str = "prober-v3";
 

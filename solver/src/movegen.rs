@@ -4,7 +4,7 @@
 //! SFEN order, movement directions in piece order, then drops by `P L N S G B R`
 //! and square order.  Legality rejects self-check, then `uchi-fuzume` (a pawn
 //! drop that gives check with no legal reply), matching the order documented in
-//! `docs/rules.md`.
+//! the composition rules.
 
 use crate::bitboard::{bit, nearest, ray_attack, Geometry, FULL_BOARD, GEOMETRY};
 use crate::piece::*;
@@ -193,8 +193,7 @@ impl MoveBuf {
                         }
                         legal = if already {
                             // The check need not be the pawn's: every legal
-                            // answer counts, drops included (Codex review of
-                            // stage2c, 2026-10-08).
+                            // answer counts, drops included.
                             let inner = self.gen_legal(pos, false);
                             let any = inner.end > inner.start;
                             self.buf.truncate(inner.start);

@@ -1,4 +1,4 @@
-//! The compact transposition table (`--table compact`, owner 2026-10-15).
+//! The compact transposition table (`--table compact`).
 //!
 //! The exact search ([`Solver::solve`]) normally keeps two things per node: the
 //! table entry (a 128-bit key and an 8-byte value in a `HashMap`, 28-57 bytes a

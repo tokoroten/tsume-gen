@@ -1,5 +1,5 @@
 //! Prestrip: greedy removal of far board pieces while a mate of a known length
-//! survives (2026-10-01, `docs/experiments/mine-speedup/README.md`).
+//! survives.
 //!
 //! A crowded diagram -- a `uniform` mining board, a practical mate -- carries a
 //! dozen or more pieces the mate never touches, and `distill` pays its full gate
@@ -47,9 +47,9 @@ pub enum Keep {
 /// 5-ply puzzles kept 0.9 defender board pieces on average with the distance
 /// order against 1.6 without prestrip.
 ///
-/// [`Order::AttackerFirst`] is the default since 2026-10-02 (owner decision): on
+/// [`Order::AttackerFirst`] is the default since 2026-10-02: on
 /// the uniform candidates it was cheaper per puzzle and found slightly more
-/// puzzles than the distance order (`docs/experiments/mine-speedup/README.md`).
+/// puzzles than the distance order.
 /// (A third order, `attacker-only`, and the unused text parser went on
 /// 2026-10-27.)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

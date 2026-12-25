@@ -9,10 +9,9 @@ use super::*;
 pub(super) static PREFILTER_ON: AtomicBool = AtomicBool::new(true);
 
 /// The construction of the acceptance test (solver v3 item 1).  **On by
-/// default** (owner decision 2026-10-09, `docs/experiments/solver-v3/README.md`
-/// §5-1): a gate the full-width search would leave undecided for lack of
+/// default**: a gate the full-width search would leave undecided for lack of
 /// budget is decided instead.  The TypeScript reducer
-/// (`tools/puzzle-pipeline/src/stages.ts`, `fastValidate` in `solve.ts`) runs
+/// (`fastValidate`) runs
 /// the same prober and the same construction, so the two reducers stay byte
 /// for byte equal at every budget (since solver 1.4.0 only with
 /// [`set_exact_fallback`], where the fast path runs out of budget: the Rust
@@ -27,10 +26,9 @@ pub(super) static CONSTRUCT_ON: AtomicBool = AtomicBool::new(true);
 /// budget-out ([`Fast::BudgetOut`]) leaves the gate to the one-thread
 /// full-width search on the same budget, as solver 1.3.0 and earlier did.
 ///
-/// Since solver 1.4.0 (owner 2026-11-05, in line with
-/// the owner's rule of 2026-10-23: no re-run on one thread) a fast path that runs out
+/// Since solver 1.4.0 a fast path that runs out
 /// is a budget-out.  The TypeScript reducer and `solveStage`
-/// (`fastValidate` in `tools/puzzle-pipeline/src/solve.ts`) still fall back,
+/// (`fastValidate` in the TypeScript pipeline) still fall back,
 /// and `diff-reduce`'s `BUDGET` and `TALLY` records pin how the two run out of
 /// budget byte for byte (with `TSUME_CDFPN_LEAF=0`), so the script turns this
 /// on for them.  It is kept for that parity check alone; no production run
@@ -126,12 +124,12 @@ pub(super) fn paths_cap() -> usize {
 pub const PATHS_CAP_MAX: u64 = 9_007_199_254_740_991;
 
 /// `TSUME_REDUCE_PATHS_CAP` spelled as a number, read as the TypeScript reducer
-/// reads it (`parsePathsCap` in `tools/puzzle-pipeline/src/stages.ts`): ASCII
+/// reads it (`parsePathsCap` in the TypeScript pipeline): ASCII
 /// digits with ASCII spaces and tabs around them and nothing else (no sign,
 /// no decimal point, no other whitespace), at most [`PATHS_CAP_MAX`]; `None`
 /// otherwise (1.0.0: `+1`, values past `usize` and some Unicode whitespace
-/// were read differently on the two sides).  `tests/reduce_paths_cap.rs` and
-/// `tests/pipeline.test.ts` check the same spellings.
+/// were read differently on the two sides).  `tests/reduce_paths_cap.rs`
+/// checks the spellings.
 pub fn parse_paths_cap(spelled: &str) -> Option<usize> {
     let digits = spelled.trim_matches(|c| c == ' ' || c == '\t');
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -159,8 +157,8 @@ pub fn set_fast_memo(on: bool) {
 pub(super) static RULE_B_EARLY_STOP: AtomicBool = AtomicBool::new(true);
 
 /// Turns off the rule B entry's early stop (the first attempt took no step, so
-/// the others are not run), for the test that pins it changes no output
-/// (`docs/experiments/yozume-reduce/REPORT.md` §3.6).  Process-wide; on by default.
+/// the others are not run), for the test that pins it changes no output.  Process-wide; on by
+/// default.
 pub fn set_rule_b_early_stop(on: bool) {
     RULE_B_EARLY_STOP.store(on, Ordering::Relaxed);
 }

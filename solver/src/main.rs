@@ -183,7 +183,7 @@ fn run() -> Result<()> {
                     rules: TsumeRules::puzzle(),
                     // Rule D is frozen for the `reduce` stage.
                     hand_transfer: true,
-                    // Rule D v4 (owner decision 2026-09-18): strict entry.
+                    // Rule D v4: strict entry.
                     strict_entry: true,
                     // A no-op since `PIPELINE_VERSION` 0.13.0; the CLI flag went
                     // in stage 4 (2026-10-22).
@@ -475,7 +475,7 @@ fn run() -> Result<()> {
             )?);
             let probe = ProbeEngine::parse(&probe).expect("clap restricts --probe");
             // Both or neither: an origin id without a class states half of
-            // `docs/legal-data.md` §3, which is not a provenance at all.
+            // a provenance, which is not a provenance at all.
             let origin = match (origin, origin_class) {
                 (Some(id), Some(class)) => Some(BareSfenOrigin { id, class }),
                 (None, None) => None,
@@ -485,7 +485,7 @@ fn run() -> Result<()> {
                 seed,
                 base_seed: seed,
                 attempts,
-                // `distill-v2` (`docs/generation.md` §2.6): rule B relaxed on
+                // `distill-v2`: rule B relaxed on
                 // chain steps and one `relocate`.
                 relax_step_yozume: distill_v2,
                 max_relocate: usize::from(distill_v2),
@@ -555,7 +555,7 @@ fn run() -> Result<()> {
                 ],
             )?);
             // Both or neither, as in `distill`: an origin id without a class states
-            // half of `docs/legal-data.md` §3, which is not a provenance at all.
+            // half of a provenance, which is not a provenance at all.
             let origin = match (origin, origin_class) {
                 (Some(id), Some(class)) => Some(BareSfenOrigin { id, class }),
                 (None, None) => None,
@@ -638,7 +638,7 @@ fn run() -> Result<()> {
             generator.apply_family_default(family.plays());
             // The built-in engine at its fixed depth 4 and node cap 30,000 per
             // decision (the provenance keeps the values; the flags that set
-            // them: `docs/experiments/solver-cli-audit/README.md` §8).
+            // them).
             let engine = EngineConfig::default();
             let spec = PolicySpec::parse(&policy, engine)?;
             let options = MineOptions {

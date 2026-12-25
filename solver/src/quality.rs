@@ -1,7 +1,7 @@
 //! Heuristic puzzle quality score (spec 33, spec 10.6).
 //!
 //! Spec 33 lists the components but not a formula; this module fixes one, records
-//! every component, and documents the weights in `docs/generation.md` so they can
+//! every component, and documents the weights so they can
 //! be re-tuned against human labels later (spec 14.5).  Nothing downstream treats
 //! the score as correctness: `exact_validate` decides whether a puzzle is valid,
 //! the score only decides which valid variant is *interesting*.
@@ -243,7 +243,7 @@ impl Quality {
         })
     }
 
-    /// `solution.quality` in the shape `tools/puzzle-pipeline/src/types.ts`
+    /// `solution.quality` in the shape the TypeScript pipeline
     /// declares (`QualityMetadata`).  `compile` recomputes this field with its own
     /// placeholder heuristic; the full breakdown survives in the `distill` block.
     pub fn to_metadata(&self) -> Value {

@@ -1,6 +1,6 @@
-//! Rule D: seeded greedy piece reduction (spec 10; `docs/rules.md`, "Reduction v5").
+//! Rule D: seeded greedy piece reduction (spec 10; "Reduction v5").
 //!
-//! Port of `reduceStage` in `tools/puzzle-pipeline/src/stages.ts`, split so the
+//! Port of `reduceStage` in the TypeScript pipeline, split so the
 //! search part is reusable: the seed derivation lives in
 //! [`crate::stages::reduce_stage`], the algorithm here only needs a source of
 //! randomness.
@@ -29,7 +29,7 @@
 //!
 //! # Which rules each gate enforces
 //!
-//! Since rule D v4 (`PIPELINE_VERSION` 0.8.0, owner decision 2026-09-18) the
+//! Since rule D v4 (`PIPELINE_VERSION` 0.8.0) the
 //! `reduce` stage has a **strict entry**: the input must already pass the full
 //! acceptance test (rules A-C, F and G at the target length) or it is rejected
 //! with the test's reasons, and nothing below repairs it.  Since 0.13.0 the
@@ -42,8 +42,7 @@
 //! | rule B entry (rule D v5, on by default) | inputs failing rule B alone | every step: the full test |
 //! | C/G entry (`--cg-entry`, **opt-in, not part of the frozen rule D**) | inputs failing rules C and/or G alone, or together with rule B's reasons when the rule B entry is on | [`StepRule::Repair`] (the test with only those defects set aside) until a diagram passes the full test, then the full test |
 //!
-//! The C/G entry (owner decision 2026-10-10, `docs/experiments/ply13/README.md`
-//! §13) is the repair the strict entry refuses: a pre-pass in a fixed order
+//! The C/G entry is the repair the strict entry refuses: a pre-pass in a fixed order
 //! (the inert sweep, then spare attacker hand units one at a time,
 //! [`repair_pass`]) and then the shuffled passes, every step judged by the
 //! repair rule until one reaches the full test.  Off by default, so the public
@@ -95,7 +94,7 @@
 //! There is deliberately **no** final re-check in [`reduce_with`]: when no
 //! candidate is accepted the result is the unreduced diagram, and
 //! [`crate::stages::solve_stage`] is the gate that refuses to publish it.  This
-//! mirrors `reduceStage` in `tools/puzzle-pipeline/src/stages.ts` step for step,
+//! mirrors `reduceStage` in the TypeScript pipeline step for step,
 //! because the two implementations have to agree byte for byte.
 //!
 //! Two valleys survive rule D v3 for the full-test steps, both out of the
@@ -147,7 +146,7 @@ pub use self::{
 };
 
 // ---------------------------------------------------------------------------
-// Budget-out measurement (`--emit-budget-outs`, owner 2026-10-17).  Measurement only: nothing below
+// Budget-out measurement (`--emit-budget-outs`).  Measurement only: nothing below
 // changes what a check answers or what the reducer does with the answer.
 // ---------------------------------------------------------------------------
 
@@ -166,7 +165,7 @@ pub struct ReduceOptions {
     /// [`crate::distill`] can run the same reduction *without* the transfer and
     /// measure what rule C costs when nothing can drain the attacker's hand.
     pub hand_transfer: bool,
-    /// Strict entry (rule D v4, owner decision 2026-09-18): the input must
+    /// Strict entry (rule D v4): the input must
     /// already satisfy `rules` or it is rejected up front, without asking
     /// whether removing pieces could repair it.
     ///
@@ -177,7 +176,7 @@ pub struct ReduceOptions {
     /// reject nearly every baseline.
     pub strict_entry: bool,
     /// Rule D's goal is "no piece the puzzle can do without", not the fewest
-    /// pieces (owner 2026-09-19).  With this on, the
+    /// pieces.  With this on, the
     /// best attempt is swept again in the frozen candidate order until a whole
     /// pass removes nothing, so the result is guaranteed 1-minimal: no single
     /// board piece or attacker hand unit can come off.  One attempt plus this
@@ -187,8 +186,8 @@ pub struct ReduceOptions {
     /// `false` in the `reduce` stage, whose bytes are frozen against the
     /// TypeScript reference.
     pub until_fixpoint: bool,
-    /// Concurrent acceptance tests per record (`reduce --jobs K`, 2026-09-25,
-    /// owner-approved).  `1` (the default) is the sequential path, unchanged.
+    /// Concurrent acceptance tests per record (`reduce --jobs K`).  `1` (the default) is the
+    /// sequential path, unchanged.
     ///
     /// Above 1 the greedy chains run on a pool of `jobs` threads, each with its
     /// own [`Solver`], and independent candidate diagrams are checked
@@ -201,10 +200,9 @@ pub struct ReduceOptions {
     /// about `jobs` times one reduce's.  The CLI refuses `jobs` above 1 with
     /// a parallel prober (`--prober-threads`).  See [`workers`].
     pub jobs: usize,
-    /// Squares whose piece is never a candidate (`reduce --keep-squares`,
-    /// owner 2026-11-22: the workshop's pinned pieces and square rules).
-    /// Board squares 0-80 keep that board piece; `81 + k` keeps every attacker
-    /// hand unit of type `k` (`HAND_PIECES` order).  Empty (the default) is the
+    /// Squares whose piece is never a candidate (`reduce --keep-squares`, the workshop's pinned
+    /// pieces and square rules). Board squares 0-80 keep that board piece; `81 + k` keeps every
+    /// attacker hand unit of type `k` (`HAND_PIECES` order).  Empty (the default) is the
     /// reducer as it was, byte for byte.  With squares kept, the result is
     /// minimal **among the other pieces**: every greedy pass, the inert sweep
     /// and the C/G repair pass skip the kept ones, and `reduction.minimality`
@@ -262,7 +260,7 @@ pub trait AttemptRng {
 ///
 /// `baseSeed + attempt` is the shape [`crate::rng::derive_stream_seed`] exists to
 /// replace, and it stays here on purpose: the schedule is frozen against
-/// `tools/puzzle-pipeline/src/stages.ts`, `scripts/diff-reduce.ts` holds the two
+/// the TypeScript pipeline, a differential test holds the two
 /// implementations to 0 mismatches, and the reducer draws one short attempt series
 /// per record rather than stepping a base seed across runs.  Changing it is a rule D
 /// change on both sides and a `PIPELINE_VERSION` bump.
@@ -346,7 +344,7 @@ pub fn reduce_with(
             reasons: vec![KEEP_ATTACKER_KING.to_string()],
         };
     }
-    // Strict entry (rule D v4, owner decision 2026-09-18): the structural gate
+    // Strict entry (rule D v4): the structural gate
     // runs before any search, so an impossible diagram never reaches the
     // solver, and the composition gate then demands the input already be a
     // publishable puzzle.  Both mirror `check_reduction`, which every greedy
@@ -361,7 +359,7 @@ pub fn reduce_with(
     // Rule B is enforced at every length (`PIPELINE_VERSION` 0.12.0), so a
     // removal that would create yozume is refused by every gate below, and a
     // diagram that already carries yozume fails the strict entry.  This is what
-    // `--strict-rule-b` (P8-016, owner decision 2026-10-04) did for a yozume-free
+    // `--strict-rule-b` did for a yozume-free
     // input; the flag became the default and was removed.
     // Entry check only, so the composition rules used to be deliberately off:
     // shedding an attacker king or spare hand material was exactly the repair

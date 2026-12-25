@@ -1,6 +1,5 @@
-//! Catalog records: the one shape `catalog.db` takes in (`catalog-record/2`,
-//! `tools/catalog/record.py`, `docs/catalog/INGEST.md`), written by the
-//! generators themselves (`--emit-record`, owner 2026-10-12).
+//! Catalog records: the one shape `catalog.db` takes in (`catalog-record/2`), written by the
+//! generators themselves (`--emit-record`).
 //!
 //! The record of a diagram is built from what the **publishing gate**
 //! ([`crate::stages::solve_stage_reported`]) decided about it: the reasons, the
@@ -8,8 +7,8 @@
 //! walk -- never a smallest-USI walk), the spare hand at its end, rule G's
 //! pieces, the yozume location on the published graph, and the solution graph
 //! for a sound diagram only (a negative keeps the facts, not the graph).
-//! [`build`] mirrors `tools/catalog/adapters/common.py` `judge_solved` field for
-//! field; `tools/catalog/tests/test_emit_record.py` runs both on the same gate
+//! [`build`] mirrors the catalogue's `common.py` `judge_solved` field for
+//! field; a test of the catalogue runs both on the same gate
 //! output and compares them.
 //!
 //! The gate's facts ride on the record as [`GateFacts`] in
@@ -20,7 +19,7 @@
 //! [`build`] refuses facts of another diagram (`normalizedSfen` differs) or of a
 //! record a later stage rejected.
 //!
-//! Since 2026-10-27 (owner, `docs/experiments/emit-record-fields/README.md`)
+//! Since 2026-10-27
 //! a record also carries when and at what cost it was judged and reduced
 //! (`judgement.solvedAt` / `wallMs` / `cpuMs`, `reduce.reducedAt` / `wallMs` /
 //! `cpuMs`, [`crate::record_clock`]), the minimality certificate of its
@@ -39,7 +38,7 @@ use crate::record_clock::{Cost, SOLVER_BUILD};
 use crate::solver::Solver;
 use crate::stages::{solve_stage_reported, SolveStageOptions, SolveStageReport};
 
-/// `tools/catalog/record.py` `RECORD_VERSION`.
+/// the catalogue's `record.py` `RECORD_VERSION`.
 pub const RECORD_VERSION: &str = "catalog-record/2";
 /// `mainLine.source` of every line this module writes: the gate's designated
 /// main line (`record.py` `DESIGNATED_SOURCES` looks for `designated`, and the
@@ -53,7 +52,7 @@ pub const YOZUME_DETAIL_VERSION: u32 = 4;
 /// Pseudo-reason of rule D: a gate pass the reducer could still shrink.
 pub const RULE_D: &str = "rule_d_reducible";
 /// The gate proved there is no forced mate within the bound: not a tsume, never
-/// catalogued (owner 2026-10-12), so no record is written for it.
+/// catalogued, so no record is written for it.
 pub const NO_MATE_PROVEN: &str = "no_forced_mate_within_bound";
 
 const RULE_B: [&str; 2] = ["first_move_not_unique", "yozume_in_main_line"];
@@ -501,7 +500,7 @@ pub fn rule_f_verdict_of(reasons: &[String]) -> String {
     }
 }
 
-/// The rule columns of schema v2.1 (`tools/catalog/schema.py`
+/// The rule columns of schema v2.1 (the catalogue's `schema.py`
 /// `RULES_FROM_COLUMNS`, `record.py` `rules_of`) from the verdict, `has_yozume`
 /// and the reduce status: `1` broken, `0` checked and clean, `null` unchecked.
 pub fn rules_of(
@@ -572,7 +571,7 @@ pub struct RecordContext {
     /// `S-<commit>[-tag]`: the binary; `solveVersion` is
     /// `<solver_id>/<PIPELINE_VERSION>/<gate node budget>`.
     pub solver_id: String,
-    /// `producer.producedBy` (`docs/catalog/CATALOG_ORIGINS.md` §3.4).
+    /// `producer.producedBy`.
     pub produced_by: String,
     /// `producer.route` (one of [`ROUTES`]).
     pub route: String,
@@ -716,16 +715,16 @@ fn judgement_cost(facts: &GateFacts) -> (Value, Value, Value) {
     }
 }
 
-/// The `reduce` block a record judged `status` may carry (owner 2026-11-11,
-/// `tools/catalog/negshape.py` `reduce_for_status`): on a negative status
-/// (`defect`, `yozume`, `nomate`) a `minimal` / `reduced` claim becomes
+/// The `reduce` block a record judged `status` may carry (the catalogue's `negshape.py`
+/// `reduce_for_status`): on a negative status (`defect`, `yozume`, `nomate`) a `minimal` /
+/// `reduced` claim becomes
 /// `unknown` (version and kind dropped; the source, the pieces, the
 /// certificate and the cost stay as facts of the run), since minimality is
-/// defined only for a diagram the acceptance test accepts (`docs/rules.md`,
-/// rule D v4 strict entry); a `reducible` block drops its kind. A `solve
+/// defined only for a diagram the acceptance test accepts (rule D v4 strict entry); a `reducible`
+/// block drops its kind. A `solve
 /// --record-reduce-version` over records that carry an older reduction, or a
 /// reduced output the publishing gate rejects, no longer claims minimality on
-/// a negative record (`tools/catalog/record.py` refuses one).
+/// a negative record (the catalogue's `record.py` refuses one).
 pub fn reduce_for_status(status: &str, mut reduce: Value) -> Value {
     if !matches!(status, "defect" | "yozume" | "nomate") {
         return reduce;
@@ -747,7 +746,7 @@ pub fn reduce_for_status(status: &str, mut reduce: Value) -> Value {
 }
 
 /// Whether a negative record of a reducible gate pass keeps `solution`'s graph
-/// (owner 2026-11-11 10:0x, `tools/catalog/negshape.py`
+/// (the catalogue's `negshape.py`
 /// `record_may_keep_graph`): `line` is one of the paths of Π of the graph
 /// ([`crate::exact::main_line_paths`] over [`crate::stored_paths::graph_from_json`],
 /// what `main-line-paths` reads). A graph over the cap has no Π and is not kept.
@@ -782,13 +781,11 @@ pub fn reduce_unknown() -> Value {
 /// rank and pieces.  `unknown` without a version, before v5 (no `kind`), when
 /// the path cap stopped the main-line reduction, or without a source hash.
 ///
-/// `unknown` also for a reduction that says `minimality: "unverified"` (owner
-/// 2026-10-22, `docs/rules.md` "The minimality certificate"): one of its
-/// checks ran out of budget, so it proves no minimality and the record claims
-/// none.  `catalog-record/2` gets no field for it (the owner kept the shape,
-/// 2026-10-17); `tools/catalog/record.py` refuses a sound record without a
-/// claim (`reduce:sound-but-unknown`), so such a diagram does not enter the
-/// catalogue as minimal, side file or not.
+/// `unknown` also for a reduction that says `minimality: "unverified"` ("The minimality
+/// certificate"): one of its checks ran out of budget, so it proves no minimality and the record
+/// claims none.  `catalog-record/2` gets no field for it; the
+/// catalogue's `record.py` refuses a sound record without a claim (`reduce:sound-but-unknown`), so
+/// such a diagram does not enter the catalogue as minimal, side file or not.
 pub fn reduce_of(record: &PipelineRecord, version: Option<&str>) -> Value {
     let (Some(reduction), Some(version)) = (record.reduction.as_ref(), version) else {
         return reduce_unknown();
@@ -902,7 +899,7 @@ pub fn build(record: &PipelineRecord, ctx: &RecordContext, extras: &Extras) -> R
     // Rule B's longer alternatives ran out of budget beside a definite defect
     // and no rule-B reason: the status is that defect, but rule B itself is
     // not judged, so `hasYozume` / `regionYozume` are null, not 0
-    // (`record.py` `rule_b_unjudged`, review 2026-11-27, item 3).
+    // (`record.py` `rule_b_unjudged`).
     let rule_b_unjudged = rule_b_unjudged(&reasons);
     if matches!(status, "sound" | "defect" | "yozume") {
         let b = u8::from(has(&RULE_B));
@@ -913,7 +910,7 @@ pub fn build(record: &PipelineRecord, ctx: &RecordContext, extras: &Extras) -> R
             None
         };
         yozume = json!({ "hasYozume": has_yozume, "profile": profile });
-        // The yozume list (`docs/catalog/YOZUME_LIST.md`, measurement): with
+        // The yozume list (measurement): with
         // the main line only, and only when the gate built one.
         if let Some(list) = facts.yozume_list.as_ref().filter(|_| line_ok) {
             yozume["list"] = list.clone();
@@ -948,7 +945,7 @@ pub fn build(record: &PipelineRecord, ctx: &RecordContext, extras: &Extras) -> R
     let reduce_status = reduce["status"].as_str().unwrap_or("unknown").to_string();
     // The graph of a sound record, and of a reducible gate pass (the final
     // reduce block says `reducible`, the gate gave no reason) whose line is in
-    // Π of the graph (owner 2026-11-11 10:0x, [`keeps_graph`]).
+    // Π of the graph ([`keeps_graph`]).
     let reducible_pass = gate_reasons.is_empty()
         && reasons.iter().any(|r| r == RULE_D)
         && reduce_status == "reducible";

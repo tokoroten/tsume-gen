@@ -1,7 +1,7 @@
-//! Rule B's **external oracle** (owner 2026-11-30, the KomoringHeights
+//! Rule B's **external oracle** (the KomoringHeights
 //! re-judge): the wrong checks the unbounded-first pass leaves open are asked
 //! of an outside never-mate / mate engine, KomoringHeights' `tsume-batch`
-//! (our GPLv3 fork; its protocol is in the fork's `docs/tsume/README.md`), run as
+//! (our GPLv3 fork; its protocol is described in the fork), run as
 //! a **separate process** that speaks JSON lines on stdin / stdout.  No code
 //! of the engine is linked or copied: this module only writes questions and
 //! reads answers (the licence boundary).
@@ -13,11 +13,11 @@
 //!   replies, our rule F; a mate under the plain rules within N is one within
 //!   N under rule F too); that proof makes the check yozume.  A re-proof that
 //!   runs out of budget takes the engine's mate as it is (`reproof: "kh"`,
-//!   `RECORD_VERSION` 10, owner 2026-12-01; audited by sample like a
+//!   `RECORD_VERSION` 10, audited by sample like a
 //!   `nomate`); one that refutes it sends the check to our unbounded ladder,
 //!   as a check without the oracle.  The experimental `m1` path asks the
 //!   engine for a certificate instead (`--rule-b-oracle-cert-*`).
-//! * `nomate`: accepted as never mate (owner 2026-11-30: certificates are not
+//! * `nomate`: accepted as never mate (certificates are not
 //!   required for this output).  A deterministic sample
 //!   ([`audit_sampled`], about [`AUDIT_PER_MILLE_DEFAULT`] per mille, from the
 //!   position after the check) is asked of our unbounded ladder too; a
@@ -50,10 +50,10 @@ use crate::position::Position;
 
 /// A defender with more replies than this is never asked (KomoringHeights
 /// 1.1.0 generated moves into a 110-element array; the fork refuses a node
-/// with more as an error, owner 2026-11-30: ask our prover instead).
+/// with more as an error, ask our prover instead).
 pub const MAX_REPLIES: usize = 100;
 
-/// The oracle's default node budget a question (stage 1, owner 2026-11-30).
+/// The oracle's default node budget a question (stage 1).
 pub const ORACLE_NODES_DEFAULT: u64 = 20_000_000;
 
 /// The oracle's default hash (MB) a process.
@@ -119,9 +119,8 @@ pub struct OracleConfig {
 impl OracleConfig {
     /// Whether a mate our bounded re-proof did not reach is proved by the
     /// engine's `m1` (checked by us) before it counts: only with
-    /// `--rule-b-oracle-cert-steps` / `--rule-b-oracle-cert-nodes` (owner
-    /// 2026-12-01: certificates are not needed in production; the default
-    /// takes the engine's mate, [`crate::rule_b_deep::Reproof::Kh`]).
+    /// `--rule-b-oracle-cert-steps` / `--rule-b-oracle-cert-nodes` (certificates are not needed in
+    /// production; the default takes the engine's mate, [`crate::rule_b_deep::Reproof::Kh`]).
     pub fn certify(&self) -> bool {
         self.cert_limits.is_some()
     }

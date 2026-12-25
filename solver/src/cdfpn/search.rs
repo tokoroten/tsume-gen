@@ -210,7 +210,7 @@ impl ClassicalProber {
                 let class = old.map_or(0, |(_, meta)| meta >> 1).max(class);
                 if let Some((od, ometa)) = old {
                     // Another thread settled it (its numbers are real
-                    // ones, item 3): an open value of this thread's --
+                    // ones): an open value of this thread's --
                     // its children's entries may have been evicted --
                     // does not replace it.
                     let settled = od as u32 == 0 || (od >> 32) as u32 == 0;
@@ -348,7 +348,7 @@ impl ClassicalProber {
         self.budget -= 1;
         self.stats.nodes += 1;
         let started = self.stats.nodes;
-        // Measurement (rule B's deep questions, item E2): a real node whose
+        // Measurement (rule B's deep questions): a real node whose
         // position is already on this search's path.  Never cut: the table
         // keys a node by its position and bound, so a path-dependent "no
         // mate" stored there would be the graph-history interaction (GHI)
@@ -420,7 +420,7 @@ impl ClassicalProber {
         let kbase = self.kids.len();
         // The leaf search (2026-10-26): an attack node at bound 1, and a plain
         // defense node at bound 2, are decided in place without table entries
-        // for their children (`docs/experiments/solver-scaling/README.md` §6).
+        // for their children.
         let leaf = LEAF_SEARCH.load(Ordering::Relaxed);
         let expanded = if leaf && matches!(node.kind, Kind::Attack) && node.bound == 1 {
             Expanded::Terminal(self.leaf_attack1(pos))

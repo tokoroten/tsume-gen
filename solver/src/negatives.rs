@@ -1,6 +1,5 @@
 //! Negatives from a reduction (`reduce --emit-negatives`, `distill
-//! --emit-negatives`; owner order 2026-10-10 22:30 JST,
-//! `docs/experiments/reduce-negatives/README.md`).
+//! --emit-negatives`).
 //!
 //! A reducer judges many diagrams it never publishes: a removal whose result
 //! the acceptance test refuses, an intermediate diagram of an accepted chain
@@ -39,7 +38,7 @@ use std::collections::HashSet;
 
 use serde_json::{json, Map, Value};
 
-use crate::canonical::canonicalize;
+use crate::canonical::{canonicalize, normalize_attacker};
 use crate::exact::{exact_validate_with_rules, TsumeRules};
 use crate::jsonl::{PipelineRecord, RemovedPiece};
 use crate::position::Position;
@@ -115,7 +114,7 @@ pub struct Event {
     /// the displayed main line itself may change to another path of `parent`).
     /// Only such a step makes `parent` not minimal: rule D v5 calls a diagram
     /// minimal when no main-line-preserving step from it is accepted
-    /// (`docs/rules.md`, "Reduction v5"); a sound child with another line is a
+    /// ("Reduction v5"); a sound child with another line is a
     /// different puzzle (a length-preserving reduction), not a defect.
     pub keeps_line: bool,
 }
@@ -341,7 +340,7 @@ pub fn finalize(
     let events = collected.events.as_slice();
     let flags = not_minimal_flags(events);
     // The rows' provenance: the input's, with one lineage entry naming it
-    // (`docs/legal-data.md` §3; every row of a YaneuraOu input keeps
+    // (every row of a YaneuraOu input keeps
     // `yaneuraou-2020` in its origins).
     let mut provenance = serde_json::to_value(&record.provenance).unwrap_or(Value::Null);
     if let Some(map) = provenance.as_object_mut() {
@@ -454,7 +453,9 @@ pub fn finalize(
             "negativesVersion": NEGATIVES_VERSION,
             "sourceId": record.source_id,
             "sourceSfen": record.normalized_sfen.as_deref().unwrap_or(&record.source_sfen),
-            "sfen": to_sfen(&event.position),
+            // the whole figure, as `canonicalHash` is taken of it: the distiller's own position
+            // keeps the hands of the source, without the pieces it took off the board
+            "sfen": to_sfen(&normalize_attacker(&event.position)),
             "canonicalHash": canonical.hash,
             "matePly": target,
             "foundMatePly": validation.result.distance,

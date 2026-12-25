@@ -102,10 +102,8 @@ pub(super) enum Fast {
     /// to the next rung, the last rung's answer is logged (`--emit-budget-outs`)
     /// and counts against `reduction.minimality`, the publishing gate writes
     /// status `unknown` (`--emit-unresolved`).  The one-thread full-width search
-    /// is **not** run on the same budget again (owner 2026-11-05, in line with
-    /// the owner's rule of 2026-10-23: no re-run on one thread;
-    /// solver 1.4.0).  `nodes`: the prober nodes it spent (prefilter and
-    /// construction), the gate's `stats.nodes`.
+    /// is **not** run on the same budget again (solver 1.4.0).  `nodes`: the prober nodes it spent
+    /// (prefilter and construction), the gate's `stats.nodes`.
     BudgetOut { nodes: u64 },
 }
 
@@ -143,14 +141,14 @@ pub(super) struct BuiltGate {
 
 /// The gate [`exact_validate_with_rules`] at `options.max_ply` with `rules`
 /// and the target length `target`, decided without the full-width search when
-/// the node budget allows (solver v3, `docs/experiments/solver-v3/README.md`).
+/// the node budget allows (solver v3).
 ///
-/// 1. The classical df-pn prober asks "mate within `max_ply`?" (item 2a).
+/// 1. The classical df-pn prober asks "mate within `max_ply`?".
 ///    `REFUTED`: the exact search finds no mate either (or runs out of budget),
 ///    and its reasons depend on nothing else -- the mate gate's, the coverage
 ///    gate's and rule A's.
 /// 2. `MATE`: [`crate::construct::build`] builds the part of the full-width
-///    graph the gate reads (item 1) and the reasons are read off it with the
+///    graph the gate reads and the reasons are read off it with the
 ///    same analyses: the mate length against `target`, rule B at the root
 ///    (the minimum length is proven by the construction itself), then rules
 ///    A, B, C and G.
@@ -158,7 +156,7 @@ pub(super) struct BuiltGate {
 /// Both run on a node budget of their own (the exact search's).  With the
 /// construction on (`construct`, the default), running out is a budget-out
 /// ([`Fast::BudgetOut`]; until solver 1.3.0 it left the gate to the one-thread
-/// exact search on the same budget, owner 2026-11-05).  With it off, a
+/// exact search on the same budget).  With it off, a
 /// prefilter that runs out leaves the gate to the exact search, as the pre-v3
 /// reducer did.  Only rule F classical is covered.  Where one of the two
 /// searches would run out of budget and the other not, the verdict can
@@ -420,9 +418,8 @@ pub(super) fn fast_validate_uncached(
             InertReport::default()
         } else if max_ply > built.distance {
             // Rule G reads the solution tree of the proven mate length, never
-            // the gate's bound (`PIPELINE_VERSION` 0.16.0, owner decision
-            // 2026-10-30): build it again at the proven distance, on the same
-            // prober (`exact_validate_with_rules` does the same).
+            // the gate's bound (`PIPELINE_VERSION` 0.16.0): build it again at the proven distance,
+            // on the same prober (`exact_validate_with_rules` does the same).
             let started = crate::clock::Instant::now();
             let tight = PROBER.with(|cell| {
                 let prober = &mut *cell.borrow_mut();
@@ -453,8 +450,7 @@ pub(super) fn fast_validate_uncached(
         // Rule B's longer alternatives (`PIPELINE_VERSION` 0.18.0), as
         // `exact_validate_with_rules` asks them, on the same prober.
         // The reducer's acceptance test skips it beside a definite rejection
-        // (`TsumeRules::skip_rule_b_deep_when_rejected`, review 2026-11-27,
-        // item 1).
+        // (`TsumeRules::skip_rule_b_deep_when_rejected`).
         let settled =
             rules.skip_rule_b_deep_when_rejected && crate::exact::rule_b_deep_settled_by(&reasons);
         if line.yozume_nodes == 0 && !rules.allow_yozume && !settled {
@@ -495,7 +491,7 @@ pub(super) fn fast_validate_uncached(
             // A root whose correct moves count as one (a merged twin, 0.17.0;
             // a distant drop or a mate in one by one piece, 0.19.0) shows the
             // designated main line's first move, which reads rule C's `Clean`
-            // before the USI (Codex review 2026-12-08); else the smallest USI.
+            // before the USI; else the smallest USI.
             first_move: if root_merged {
                 main_line
                     .as_ref()
@@ -544,7 +540,7 @@ pub(super) fn prober_caps() -> [usize; 3] {
 /// depend on the gate's bound (a looser bound makes the gate ask more), only on
 /// the diagram and its mate length, as `nodesNonFutile` does for the full-width
 /// search.  `None` when `budget` nodes do not prove it.  The TypeScript twin is
-/// `proofNodes` in `tools/puzzle-pipeline/src/solve.ts`.
+/// `proofNodes` in the TypeScript pipeline.
 pub fn proof_nodes(position: &Position, mate_ply: u32, budget: u64) -> Option<u64> {
     let attacker = position.side;
     let mut root = strict_material::normalize(position, attacker);
@@ -559,17 +555,16 @@ pub fn proof_nodes(position: &Position, mate_ply: u32, budget: u64) -> Option<u6
     nodes
 }
 
-/// Solver v3 item 1 in the publishing gate (on by default since the owner
-/// decision 2026-10-09, `crate::stages::set_solve_construct`): [`exact_validate_with_rules`]
+/// Solver v3 item 1 in the publishing gate (on by default since
+/// 2026-10-09, `crate::stages::set_solve_construct`): [`exact_validate_with_rules`]
 /// with a graph, decided by the fast path when its budget allows, as the
 /// [`ExactValidation`](crate::exact::ExactValidation) the `solve` stage
 /// publishes from.  `None` only when the fast path does not run (rule F other
 /// than classical, or the test-only [`set_exact_fallback`] after a
 /// budget-out): the caller runs the exact gate.  When the fast path runs out
 /// of budget the answer is the exact gate's budget-out
-/// (`budget_out_validation`, `solver_budget_exhausted`): since solver 1.4.0
-/// (owner 2026-11-05) the full-width gate is no longer run again on the same
-/// budget.
+/// (`budget_out_validation`, `solver_budget_exhausted`): since solver 1.4.0 the full-width gate is
+/// no longer run again on the same budget.
 ///
 /// The verdict, the reasons, the mate length, the main line and its counters,
 /// rule G's pieces and the pruned runtime graph's structure are the
@@ -579,7 +574,7 @@ pub fn proof_nodes(position: &Position, mate_ply: u32, budget: u64) -> Option<u6
 /// the graph holds the solution tree and the recorded answer to every wrong
 /// check, not the wrong checks' subtrees (so `nodesNonFutile` and the features
 /// counted over the whole graph change), with the construction's node ids.
-/// Mirrors `constructedValidate` in `tools/puzzle-pipeline/src/solve.ts`.
+/// Mirrors `constructedValidate` in the TypeScript pipeline.
 pub fn constructed_validation(
     position: &Position,
     target: Option<u32>,
@@ -604,7 +599,7 @@ pub struct ConstructedGate {
     /// The fast path ran out of budget (`Fast::BudgetOut`): `validation` is
     /// the exact gate's `UNKNOWN`-root answer (`budget_out_validation`), and
     /// the caller must not run the full-width gate again on the same budget
-    /// (solver 1.4.0, owner 2026-11-05).
+    /// (solver 1.4.0).
     pub budget_out: bool,
 }
 

@@ -7,7 +7,7 @@
 //! those loops, were removed on 2026-10-27.)
 //!
 //! [`ConstrainedRandomSource`] follows the distributions of
-//! `tools/puzzle-pipeline/src/generator.ts` (`king-zone`, `slider-pressure`,
+//! the TypeScript pipeline (`king-zone`, `slider-pressure`,
 //! `mate-shell`) closely enough to reproduce the same candidate stream for a
 //! given seed, which is what makes the Rust and TypeScript benchmarks
 //! comparable.  Bit parity is a convenience here, not a contract.
@@ -57,13 +57,13 @@ impl Default for GeneratorConfig {
     }
 }
 
-/// The generator distributions of `generator.ts`.
+/// The generator distributions of the TypeScript pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Distribution {
     KingZone,
     SliderPressure,
     MateShell,
-    /// Unweighted scatter (owner 2026-10-01): kings, pieces, squares and colours
+    /// Unweighted scatter: kings, pieces, squares and colours
     /// all uniform, many pieces, and `distill` removes what the mate does not use.
     /// Never part of the default weighted mix; ask for it with `--distribution`.
     Uniform,

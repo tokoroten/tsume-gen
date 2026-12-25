@@ -4,8 +4,7 @@
 
 use super::*;
 
-/// The budget ladder of the reducer's checks (`reduce --reduce-budget-ladder`,
-/// owner 2026-10-15):
+/// The budget ladder of the reducer's checks (`reduce --reduce-budget-ladder`):
 /// up to [`LADDER_RUNGS`] smaller node budgets, ascending, `0` for none.  Every
 /// acceptance test ([`check_reduction`]) and entry check ([`entry_verdict`]) is
 /// first run on the smallest rung below `ReduceOptions::node_budget`; an answer
@@ -16,11 +15,11 @@ use super::*;
 /// the full budget alone (under a parallel prober, where the full-budget run
 /// itself may resolve a check on one run and not on another, the ladder
 /// changes nothing either: every resolved answer is the exact one, and a
-/// full-budget run that ran out stays a budget-out -- Codex review
-/// 2026-10-15): a test's answer (`ReductionCheck`, `EntryVerdict`) holds no node
+/// full-budget run that ran out stays a budget-out): a test's answer
+/// (`ReductionCheck`, `EntryVerdict`) holds no node
 /// count, and every budget-dependent part of it is flagged by a budget-out
-/// reason or `minimum_length_not_proven` -- the prober and the serial construction take the budget only as a
-/// cut-off (a fresh prober per test, so the same trajectory up to the cut), the
+/// reason or `minimum_length_not_proven` -- the prober and the serial construction take the budget
+/// only as a cut-off (a fresh prober per test, so the same trajectory up to the cut), the
 /// exact search sets `stats.budgetExhausted` (and so
 /// `incomplete_response_graph`) whenever its node budget or its credit oracle
 /// (four times the node budget) ran out, and the fast path and the exact gate
@@ -64,7 +63,7 @@ pub(super) fn ladder(full: u64) -> impl Iterator<Item = u64> {
 /// since `PIPELINE_VERSION` 0.15.0) or `minimum_length_not_proven`, which the exact
 /// gate gives when its second search (no mate one ply shorter) did not refute
 /// -- after a minimal-length mate, only by running out of budget, and that
-/// search reports no budget-out reason of its own (Codex review 2026-10-15):
+/// search reports no budget-out reason of its own:
 /// the answer may change on a larger budget.
 pub(super) fn budget_out<S: AsRef<str>>(reasons: &[S]) -> bool {
     reasons.iter().any(|reason| {
@@ -85,9 +84,8 @@ pub(super) fn budget_out<S: AsRef<str>>(reasons: &[S]) -> bool {
 /// own fixed ladder ([`crate::rule_b_deep::RULE_B_DEEP_BUDGETS`]), never on
 /// the reducer's budget, over the same graph (a fresh prober per test builds
 /// the same graph whenever it builds one), so a larger rung asks the same
-/// questions on the same budgets and runs out again (review 2026-11-27,
-/// item 2).  An answer whose only budget-out is rule B's is therefore final
-/// on the rung that gave it, and logged as a final budget-out.
+/// questions on the same budgets and runs out again.  An answer whose only budget-out is
+/// rule B's is therefore final on the rung that gave it, and logged as a final budget-out.
 pub(super) fn climbs<S: AsRef<str>>(reasons: &[S]) -> bool {
     reasons.iter().any(|reason| {
         let reason = reason.as_ref();
@@ -102,14 +100,12 @@ pub(super) fn climbs<S: AsRef<str>>(reasons: &[S]) -> bool {
 /// nothing else.
 ///
 /// Every rung runs on the same threads: one thread, or the parallel prober
-/// (`--prober-threads`), whose resolved answers are one thread's (owner
-/// 2026-10-23; the position
+/// (`--prober-threads`), whose resolved answers are one thread's (the position
 /// pool that ran some rungs on other threads went on 2026-10-27).
 ///
 /// The full budget's answer, when it ran out, is final: a budget-out, logged
 /// ([`log_budget_out`]) and counted in the record's tally ([`BudgetOutTally`],
-/// `reduction.minimality` `unverified`); it is never re-run on one thread
-/// (owner 2026-10-23).
+/// `reduction.minimality` `unverified`); it is never re-run on one thread.
 /// `forced_out` is the budget-out answer a test may force ([`FORCE_OUT`]).
 pub(super) fn on_ladder<T>(
     full: u64,
@@ -340,7 +336,7 @@ pub(super) fn note_rung(budget: u64) {
     }
 }
 
-/// The early stop of [`reduce_two_kinds`] (owner 2026-10-25): once an acceptance check
+/// The early stop of [`reduce_two_kinds`]: once an acceptance check
 /// that counts against the record's minimality ([`BudgetOut::counts`]) ends out
 /// of budget, the reducer runs no further check on that record (an inert sweep
 /// stops at its round, a greedy pass at its step, every chain and the pool at
@@ -519,12 +515,11 @@ pub(super) fn absorb_budget_outs(log: StepLog) {
     });
 }
 
-/// The budget-outs behind one output of [`reduce_two_kinds`] (owner
-/// 2026-10-22: the reducer reports them on every
+/// The budget-outs behind one output of [`reduce_two_kinds`] (the reducer reports them on every
 /// record, not only in the `--emit-budget-outs` side file): the distinct
 /// diagrams whose acceptance check ended out of budget on its full budget
-/// (the ladder's last rung), so a step on them was refused for lack of budget and may have kept a piece.  `checks` 0 is
-/// the record's `reduction.minimality` `"verified"`: every refusal behind the
+/// (the ladder's last rung), so a step on them was refused for lack of budget and may have kept a
+/// piece.  `checks` 0 is the record's `reduction.minimality` `"verified"`: every refusal behind the
 /// output was decided; otherwise `"unverified"`.
 ///
 /// Which checks count ([`BudgetOutTally::of`]): acceptance checks (`kind`
@@ -694,7 +689,7 @@ impl Drop for Stage {
 mod tests {
     use super::*;
 
-    /// Review 2026-11-27, item 2: rule B's deep question runs on its own fixed
+    /// Rule B's deep question runs on its own fixed
     /// budget, so an answer whose only budget-out is `rule_b_budget_exhausted`
     /// is final on the rung that gave it (a larger reducer budget asks the
     /// same questions on the same budgets); any other budget-out still climbs.

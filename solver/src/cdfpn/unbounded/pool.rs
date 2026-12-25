@@ -1,5 +1,5 @@
 //! The work-stealing pool of rule B's split unbounded questions
-//! ([`super::split`], owner 2026-11-29): independent single-thread work run
+//! ([`super::split`]): independent single-thread work run
 //! by whichever threads are idle.
 //!
 //! Two kinds of task: a **job** (one single-thread prover of a split

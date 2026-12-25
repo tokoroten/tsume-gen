@@ -1,7 +1,7 @@
 //! Exact validation and graph pruning.
 //!
 //! Ports `exactValidate`, `completeDefenseCoverage`, `pruneSolverGraph` and its
-//! helpers from `tools/puzzle-pipeline/src/solve.ts`.
+//! helpers from the TypeScript pipeline.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,15 +14,14 @@ use crate::solver::{
     Graph, GraphMove, Node, Outcome, SolveOptions, SolveResult, Solver, UselessInterposition,
 };
 
-/// The frozen orthodox composition rules A-C and G of `docs/rules.md`, evaluated
+/// The frozen orthodox composition rules A-C and G, evaluated
 /// on top of the forced-mate gate.
 ///
 /// All of them are *validation-level*: the solver and the move generator are
 /// untouched by them.  Rule A is a property of the diagram, rules B and C are
-/// properties of the **main-line region** `R` (see [`designated_main_line`];
-/// owner decision 2026-09-19: the set of equally long defences, not one path), and
-/// rule G is a property of the whole solution tree plus the defender's recorded
-/// refutations (see [`crate::inert`]).
+/// properties of the **main-line region** `R` (see [`designated_main_line`]; the set of equally
+/// long defences, not one path), and rule G is a property of the whole solution tree plus the
+/// defender's recorded refutations (see [`crate::inert`]).
 ///
 /// | rule | requirement | rejection reason |
 /// | --- | --- | --- |
@@ -31,14 +30,13 @@ use crate::solver::{
 /// | C | `Clean(root)`: the attacker mates with an empty hand against every main-line candidate reply | `koma_amari` |
 /// | G | every board piece takes part in the solution ([`crate::inert`]) | `inert_attacker_piece`, `inert_defender_piece` (`rule_g_budget_exhausted` when clause (e) ran out of budget) |
 ///
-/// Rule B applies at **every** mate length (`PIPELINE_VERSION` 0.12.0, owner
-/// decision 2026-10-09).  From 0.7.0 to 0.11.0 it carried a length condition --
-/// not enforced from 9 plies up (owner decision 2026-09-14) -- which is gone.  The
+/// Rule B applies at **every** mate length (`PIPELINE_VERSION` 0.12.0).  From 0.7.0 to 0.11.0 it
+/// carried a length condition -- not enforced from 9 plies up -- which is gone.  The
 /// root code sits outside `composition_rules`, because it is part of the bare
 /// contract.
 ///
 /// `composition_rules` mirrors the `compositionRules` option of
-/// `tools/puzzle-pipeline/src/solve.ts` and is **off by default**, so the bare
+/// the TypeScript pipeline and is **off by default**, so the bare
 /// contract of [`exact_validate`] stays "is this an exact, minimum mate whose
 /// first move is unique".  That is what `data/golden/puzzles.jsonl` is a
 /// conformance set for: it deliberately contains koma-amari and yozume diagrams.
@@ -80,7 +78,7 @@ pub struct TsumeRules {
     ///
     /// There is no TypeScript counterpart and no parity stage uses it.  It exists
     /// for the same reason as [`TsumeRules::allow_koma_amari`], and the measurement
-    /// behind it is in `reports/distill-rule-c-2026-09-14.md` §2: **every one of the
+    /// behind it: **every one of the
     /// 15 eleven-ply mates this repository has mined carries yozume on its own main
     /// line, and 58 of the 64 nine-ply ones do.**  A dense mined diagram is *made*
     /// of alternative mating moves, and thinning it is exactly what removes them,
@@ -91,14 +89,14 @@ pub struct TsumeRules {
     ///
     /// Generation-internal only.  Since `PIPELINE_VERSION` 0.12.0 the published
     /// rule B has no length condition, and the `--strict-rule-b` tightening of
-    /// P8-016 (owner decision 2026-10-04) that enforced it at every length for
+    /// that time that enforced it at every length for
     /// generation became the default and was removed; this stepping hatch is
     /// the one relaxation of rule B left.
     pub allow_yozume: bool,
-    /// Rule F policy (`uselessInterposition` in `tools/puzzle-pipeline/src/solve.ts`).
+    /// Rule F policy (`uselessInterposition` in the TypeScript pipeline).
     ///
     /// `None` rides with [`TsumeRules::composition_rules`] -- classical when they
-    /// are on (`PIPELINE_VERSION` 0.10.0, owner decision 2026-10-05; prune before),
+    /// are on (`PIPELINE_VERSION` 0.10.0, prune before),
     /// keep when they are off -- which is what makes the published mate length,
     /// the designated main line and therefore rules B and C ignore 無駄合.  `Some`
     /// overrides it: the reducer's non-strict *entry* check passes the composition
@@ -106,9 +104,9 @@ pub struct TsumeRules {
     /// length it records as `targetMatePly` has to be measured the way its
     /// acceptance test measures it.
     pub useless_interposition: Option<UselessInterposition>,
-    /// **Rust only**, the reducer's acceptance test (review 2026-11-27, item
-    /// 1): skip rule B's longer alternatives ([`crate::rule_b_deep`]) when the
-    /// candidate has already failed for a definite reason no step rule sets
+    /// **Rust only**, the reducer's acceptance test: skip rule B's longer alternatives
+    /// ([`crate::rule_b_deep`]) when the candidate has already failed for a definite reason no step
+    /// rule sets
     /// aside ([`rule_b_deep_settled_by`]: the length, the first move, rule A).
     /// Its verdict is then a rejection whatever rule B's deep answer, and a
     /// budget-out of that answer would only make the reducer climb its ladder
@@ -271,14 +269,14 @@ impl TsumeRules {
 /// [`UselessInterposition::Classical`] (the composition reading) it is **false
 /// for every prober** since `PIPELINE_VERSION` 0.11.0: the exact solver counts
 /// the bound in rule-F plies (an F1 無駄合 and its capture consume none of it,
-/// `docs/rules.md` rule F, "The ply bound counts rule-F plies"), while the df-pn
+/// rule F, "The ply bound counts rule-F plies"), while the df-pn
 /// prober applies F2 but not that credit search, so a `Classical` prober's
 /// disproof can still be a classical mate within the bound (stage 1 of
-/// `docs/experiments/rule-f-bound/README.md` §4.4; under 0.10.0 it was true for a
+/// the rule-F bound; under 0.10.0 it was true for a
 /// `Classical` prober).  Callers that take a disproof as a verdict must hand it
 /// to the exact solver when this is false.  The prober's own mode does not
 /// enter (the parameter that carried it was dropped in the refactor of
-/// 2026-10-08, `docs/experiments/rule-f-bound/REFACTOR.md`).
+/// 2026-10-08).
 ///
 /// Proofs only carry over in one direction.  Existence at a bound is the same
 /// under `Keep` and `Prune`, and a mate within a bound under either is a
@@ -309,7 +307,7 @@ pub fn dfpn_useless_mode(rules: TsumeRules) -> UselessInterposition {
 
 /// What the main-line analysis of a solved graph found ([`designated_main_line`]).
 ///
-/// Since 2026-09-19 (owner decision) rules B and C are judged on the main-line
+/// Since 2026-09-19 rules B and C are judged on the main-line
 /// **region** `R` -- every node reachable from the root through every correct
 /// move `C(n)` and every main-line candidate reply `P(m)` -- and the counters
 /// below are counts over `R`.  Only [`MainLine::moves`] is a single path, and it
@@ -337,8 +335,7 @@ pub struct MainLine {
     /// Attack nodes of `R` -- the **root and the final moves included** -- with
     /// more than one correct move.  Nothing reads it to make a decision; it
     /// answers "how branched is the puzzle's main line", which is what a
-    /// ply-threshold relaxation of rule B is priced against
-    /// (`reports/distill-rule-c-2026-09-14.md` §4.4).
+    /// ply-threshold relaxation of rule B is priced against.
     pub branching_nodes: usize,
     /// The largest number of correct moves at any attack node of `R`, `0` when
     /// there is no attack node at all.
@@ -366,8 +363,7 @@ pub struct MainLine {
     /// correct moves count as one for rule B's root test.
     pub root_distant_drop: bool,
     /// A mate in one whose two or more mating moves all use one piece
-    /// ([`same_piece_moves`], rule B, `PIPELINE_VERSION` 0.19.0, owner decision
-    /// 2026-12-02): rule B's
+    /// ([`same_piece_moves`], rule B, `PIPELINE_VERSION` 0.19.0): rule B's
     /// root test counts them as one correct move.
     pub root_same_piece: bool,
 }
@@ -536,8 +532,8 @@ fn exact_validate_checked(
     // nothing about the length, the first move or the coverage, so the gate
     // reports only the budget-out (`solver_budget_exhausted`,
     // `incomplete_response_graph`) and not the three reasons below, which used to
-    // follow from the empty mate set alone (2026-10-15; `exactValidate` in
-    // `tools/puzzle-pipeline/src/solve.ts` does the same).  A settled root of an
+    // follow from the empty mate set alone (`exactValidate` in
+    // the TypeScript pipeline does the same).  A settled root of an
     // exhausted search (`REFUTED`, or `MATE` beside an exhausted credit oracle)
     // is judged as before.
     let unknown = result.outcome == Outcome::Unknown;
@@ -556,7 +552,7 @@ fn exact_validate_checked(
     };
     let unique_first_move = minimum_moves.len() == 1;
     // Rule B at the root, at every mate length since `PIPELINE_VERSION` 0.12.0
-    // (owner decision 2026-10-09; 0.7.0-0.11.0 exempted 9 plies and longer).  It
+    // (0.7.0-0.11.0 exempted 9 plies and longer).  It
     // sits outside `composition_rules`: the root code is part of the bare
     // contract.  The one way to skip it is `allow_yozume`, the Rust-only stepping
     // hatch distill-v2 opts into, which has no TypeScript counterpart and no
@@ -601,8 +597,8 @@ fn exact_validate_checked(
             _ => false,
         };
     }
-    // ... or, in a mate in one, its mating moves all use one piece (0.19.0,
-    // owner 2026-12-02, [`same_piece_moves`]); the moves alone decide it.
+    // ... or, in a mate in one, its mating moves all use one piece (0.19.0, [`same_piece_moves`]);
+    // the moves alone decide it.
     if result.distance == Some(1)
         && minimum_moves.len() >= 2
         && !rule_b_skipped
@@ -658,7 +654,7 @@ fn exact_validate_checked(
         reasons.push("defense_coverage_incomplete".to_string());
     }
     // The composition rules are appended after the mate gate, in rule order, which
-    // is the order `tools/puzzle-pipeline/src/solve.ts` uses: `rejection.reasons` is
+    // is the order the TypeScript pipeline uses: `rejection.reasons` is
     // published metadata, so the sequence is part of the contract.
     let mut main_line = None;
     let mut rule_b_deep = None;
@@ -700,9 +696,9 @@ fn exact_validate_checked(
                 _ => None,
             };
             // Rule G reads the solution tree of the proven mate length, never
-            // the caller's bound (`PIPELINE_VERSION` 0.16.0, owner decision
-            // 2026-10-30): when the gate searched wider, the tree is built again
-            // at the proven distance.  `None` when that search ran out of budget.
+            // the caller's bound (`PIPELINE_VERSION` 0.16.0): when the gate searched wider, the
+            // tree is built again at the proven distance.  `None` when that search ran out of
+            // budget.
             let rule_g_extra = match (solution_tree, result.distance) {
                 (Some(_), Some(distance)) if !rules.allow_inert_pieces && max_ply > distance => {
                     let extra = solver.solve(
@@ -753,7 +749,7 @@ fn exact_validate_checked(
                     // Rule B's longer alternatives (0.18.0): a wrong check of
                     // R that mates at any length (within the cap).
                     // The reducer's acceptance test skips it beside a
-                    // definite rejection (review 2026-11-27, item 1).
+                    // definite rejection.
                     let settled =
                         rules.skip_rule_b_deep_when_rejected && rule_b_deep_settled_by(&reasons);
                     if line.yozume_nodes == 0 && !rule_b_skipped && !settled {
@@ -811,7 +807,7 @@ fn exact_validate_checked(
     reasons.retain(|reason| seen.insert(reason.clone()));
     // A merged root (the twin, 0.17.0; a distant drop or a mate in one by one
     // piece, 0.19.0) shows the designated main line's first move, which reads
-    // rule C's `Clean` before the USI (Codex review 2026-12-08): one piece
+    // rule C's `Clean` before the USI: one piece
     // mating on two squares, the smaller USI capturing (a piece left in hand),
     // displays the other.
     let first_move = if root_merged {
@@ -887,7 +883,7 @@ fn hand_count(position: &Position, attacker: u8) -> usize {
 }
 
 /// `Amari` and `Clean` of every node of the shortest solution graph
-/// (`docs/rules.md`, "Designated main line", owner decision 2026-09-19).
+/// ("Designated main line").
 ///
 /// * `Amari(x)`: the attacker can mate at the minimum length **and** keep
 ///   material in hand.  Terminal: `left > 0`; attack node: some child of `C(n)`;
@@ -1002,16 +998,15 @@ impl<'g> SolutionFacts<'g> {
     }
 }
 
-/// The displayed main line's tie-break key (`PIPELINE_VERSION` 0.17.0, owner
-/// decision 2026-11-16): the USI with its `+` taken off, then `0` for a
-/// promotion and `1` for a move that does not promote.
+/// The displayed main line's tie-break key (`PIPELINE_VERSION` 0.17.0): the USI with its `+` taken
+/// off, then `0` for a promotion and `1` for a move that does not promote.
 ///
 /// Every USI move has four bytes before the optional `+`, so only a move and
 /// its promotion twin (the same from- and to-squares) trade places against the
 /// plain USI order: `5c4d+` < `5c4d` < `5c4e`.  The final move therefore shows
 /// the promotion whenever both mate,
 /// and so does a merged promotion twin ([`is_merged_promotion_twin`]).
-/// Mirrors `mainLineKey` in `tools/puzzle-pipeline/src/solve.ts`.
+/// Mirrors `mainLineKey` in the TypeScript pipeline.
 pub fn main_line_key(usi: Usi) -> ([u8; 4], u8) {
     let bytes = usi.as_bytes();
     let mut head = [0u8; 4];
@@ -1025,8 +1020,8 @@ pub fn is_promotion_twin(a: Move, b: Move) -> bool {
     !a.is_drop() && !b.is_drop() && a.from == b.from && a.to == b.to && a.promote != b.promote
 }
 
-/// Rule B's **merged promotion twin** (`docs/rules.md`, rule B, `PIPELINE_VERSION`
-/// 0.17.0, owner decision 2026-11-16): the attack node `node` has exactly two
+/// Rule B's **merged promotion twin** (rule B, `PIPELINE_VERSION`
+/// 0.17.0): the attack node `node` has exactly two
 /// correct moves, a board move `m` and its promotion twin `m+`, and they merge
 /// -- the main-line candidate replies `P(m)` and `P(m+)` are the same non-empty
 /// set of USI moves, and every one of them captures the moved piece on its
@@ -1071,7 +1066,7 @@ pub fn is_merged_promotion_twin<'g>(facts: &mut SolutionFacts<'g>, node: Node<'g
 }
 
 /// Whether rule B's root test merges a promotion twin as it merges one deeper
-/// (owner decision 2026-11-16: the root is included).  The root case is kept
+/// (the root is included).  The root case is kept
 /// behind this one switch so it can be turned off on its own; with it off, a
 /// root twin is `first_move_not_unique` as before 0.17.0.
 pub const ROOT_TWIN_MERGES: bool = true;
@@ -1091,9 +1086,8 @@ pub fn root_merged_twin(graph: &Graph, attacker: u8) -> bool {
 }
 
 /// One attack node of `R` whose correct moves are a **distant drop that need not
-/// be limited** (`遠打の非限定`, rule B, `PIPELINE_VERSION` 0.19.0, owner decision
-/// 2026-12-01; [`distant_drop_merge`]).  Rule B counts its correct moves as
-/// one, and the record lists it (`solution.distantDrops`).
+/// be limited** (`遠打の非限定`, rule B, `PIPELINE_VERSION` 0.19.0, [`distant_drop_merge`]).  Rule B
+/// counts its correct moves as one, and the record lists it (`solution.distantDrops`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DistantDrop {
     /// The attacker's move number at the node (the root's move is 1):
@@ -1107,9 +1101,9 @@ pub struct DistantDrop {
     /// For each other drop, in [`DistantDrop::drops`] order without the
     /// displayed one: the plies after the drop at which its designated line
     /// first stands on the displayed line's position of the same ply
-    /// (`equiv.mergesIn` of `docs/catalog/YOZUME_LIST.md`).  Information only:
+    /// (`equiv.mergesIn` of the yozume list).  Information only:
     /// any merge up to and including the mated position counts (the
-    /// clarification of 2026-12-01, `docs/rules.md` rule B).
+    /// clarification of 2026-12-01, rule B).
     pub merges_in: Vec<u32>,
 }
 
@@ -1193,9 +1187,8 @@ fn designated_line_keys<'g>(
 }
 
 /// Rule B's **distant drop that need not be limited** (`遠打の非限定`,
-/// `docs/rules.md` rule B, `PIPELINE_VERSION` 0.19.0, owner decision
-/// 2026-12-01, strict reading): the attack node `node` (of mate distance 3 or
-/// more; the caller checks) has two or more correct moves and
+/// rule B, `PIPELINE_VERSION` 0.19.0, strict reading): the attack node `node` (of mate distance 3
+/// or more; the caller checks) has two or more correct moves and
 ///
 /// 1. every one is a drop of the same piece type, a rook, a bishop or a lance,
 ///    onto a square of one line from the defender's king that is the piece's
@@ -1205,13 +1198,12 @@ fn designated_line_keys<'g>(
 /// 2. for each drop the displayed line does not take, its designated line
 ///    (the drop, then rule 5's walk) stands, at some ply, on the position the
 ///    displayed line stands on at the same ply (a transposition: board, both
-///    hands and side to move identical), the mated position included (owner
-///    2026-12-01: no bound on how late).
+///    hands and side to move identical), the mated position included (no bound on how late).
 ///
 /// A longer mate is not a correct move, so it never enters this test: such a
 /// drop stays yozume under 0.18.0's longer alternatives.  `None` when the node
 /// is not such a node.  Mirrors `distantDropMerge` in
-/// `tools/puzzle-pipeline/src/solve.ts`.
+/// the TypeScript pipeline.
 pub fn distant_drop_merge<'g>(
     facts: &mut SolutionFacts<'g>,
     node: Node<'g>,
@@ -1291,12 +1283,12 @@ pub fn root_distant_drop(graph: &Graph, attacker: u8) -> Option<DistantDrop> {
     distant_drop_merge(&mut facts, root, distance)
 }
 
-/// Whether the moves all use **one piece** (rule B's mate in one, `docs/rules.md`,
-/// `PIPELINE_VERSION` 0.19.0, owner decision 2026-12-02): every
+/// Whether the moves all use **one piece** (rule B's mate in one,
+/// `PIPELINE_VERSION` 0.19.0): every
 /// one a board move from the same square (any destination, promoting or not),
 /// or every one a drop of the same piece type (any square).  A drop and a board
 /// move are never the same piece, even of one type.  `false` for no moves.
-/// Mirrors `samePieceMoves` in `tools/puzzle-pipeline/src/solve.ts`.
+/// Mirrors `samePieceMoves` in the TypeScript pipeline.
 pub fn same_piece_moves(moves: impl IntoIterator<Item = Move>) -> bool {
     let mut moves = moves.into_iter();
     let Some(first) = moves.next() else {
@@ -1334,8 +1326,7 @@ pub fn root_counts_as_one(graph: &Graph, attacker: u8) -> bool {
         || root_same_piece(graph)
 }
 
-/// What the main-line analysis of a solved graph found (`docs/rules.md`,
-/// "Designated main line", owner decision 2026-09-19).
+/// What the main-line analysis of a solved graph found ("Designated main line").
 ///
 /// Rules B and C are judged on the **set** `R` of positions reachable from the
 /// root through every correct move `C(n)` and every main-line candidate reply
@@ -1354,7 +1345,7 @@ pub fn designated_main_line(graph: &Graph, attacker: u8) -> MainLine {
     else {
         return out;
     };
-    // A mate in one by one piece (0.19.0, owner 2026-12-02).
+    // A mate in one by one piece (0.19.0).
     out.root_same_piece = root_same_piece(graph);
 
     // 1. Counters over the region R (distinct nodes; transpositions count once).
@@ -1446,12 +1437,12 @@ pub fn designated_main_line(graph: &Graph, attacker: u8) -> MainLine {
     }
 }
 
-/// Rule D v5's path cap (`PIPELINE_VERSION` 0.13.0, `docs/rules.md`): a main-line
+/// Rule D v5's path cap (`PIPELINE_VERSION` 0.13.0): a main-line
 /// region with more root-to-terminal paths than this is not enumerated, and a
 /// main-line-preserving step to such a diagram is refused.
 pub const MAIN_LINE_PATHS_CAP: usize = 512;
 
-/// `Π(graph)` of rule D v5 (`docs/rules.md`, "Reduction v5"): the USI sequences
+/// `Π(graph)` of rule D v5 ("Reduction v5"): the USI sequences
 /// of every path of the main-line region `R` from the root to its end -- every
 /// correct move `C(n)` at an attack node, every main-line candidate reply `P(m)`
 /// at a defence node (so rule F's useless replies never appear) -- sorted and
@@ -1461,7 +1452,7 @@ pub const MAIN_LINE_PATHS_CAP: usize = 512;
 /// leaves no edge out of, at a move without a recorded child, or at a node id
 /// the graph does not hold.  The set does not depend on the order the walk takes
 /// the edges in, and neither does the cap, which counts every path.  Mirrors
-/// `mainLinePaths` in `tools/puzzle-pipeline/src/solve.ts`.
+/// `mainLinePaths` in the TypeScript pipeline.
 pub fn main_line_paths(graph: &Graph, attacker: u8, cap: usize) -> Option<Vec<Vec<Usi>>> {
     fn walk<'g>(
         facts: &mut SolutionFacts<'g>,
@@ -1659,7 +1650,7 @@ pub fn minimum_mate_validate_with_rules(
 /// Whether a validated diagram carries **yozume on its main line** in the sense of
 /// rule B, regardless of its length: the root has more than one correct move, or
 /// an attack node of the main-line region `R` at distance 3 or more does (the
-/// final move is exempt).  This is the `has_yozume` fact of `docs/TODO.md` P8-015.
+/// final move is exempt).  This is the `has_yozume` fact.
 ///
 /// `None` when it cannot be read off `validation`: no proven mate, or rules B and
 /// C were not evaluated (composition rules off, or the main-line solve ran out of
@@ -1672,7 +1663,7 @@ pub fn validation_has_yozume(validation: &ExactValidation) -> Option<bool> {
     Some((!validation.unique_first_move && !line.root_counts_as_one()) || line.yozume_nodes > 0)
 }
 
-/// Measures [`validation_has_yozume`] for `position` (Rust only, P8-016): one
+/// Measures [`validation_has_yozume`] for `position` (Rust only): one
 /// validation under [`TsumeRules::candidate`] with rules A, C, G relaxed and
 /// rule B's hatch open, so only the measurement matters, at the caller's bound
 /// and budget -- pass the ones the caller's own gate uses so the main-line region
@@ -1684,12 +1675,11 @@ pub fn validation_has_yozume(validation: &ExactValidation) -> Option<bool> {
 /// ([`crate::reduce::constructed_validation`], on whenever the gate's is,
 /// `TSUME_SOLVE_CONSTRUCT`).  When the prober or the construction runs out of
 /// budget the measurement is `None` (`parent_yozume_unknown`): since solver
-/// 1.4.0 (owner 2026-11-05) the full-width validation is not run again on the
+/// 1.4.0 the full-width validation is not run again on the
 /// same budget; it decides only with the construction off.  The contract is
 /// the gate's: the verdict is the full-width one wherever both searches stay
 /// within their budget; where one runs out, the answer may be `None` on one
-/// side and decided on the other (`docs/experiments/solver-v3/README.md` §3.4,
-/// `docs/experiments/extend-speedup/README.md` §3.7).  The node count is what
+/// side and decided on the other.  The node count is what
 /// the construction's validation reports when it decided (the classical df-pn
 /// prober's nodes; 0 when the prober refuted a mate within the bound, whose cost
 /// that validation does not carry); callers report it only
@@ -1735,9 +1725,8 @@ pub fn measure_main_line_yozume(
 }
 
 /// [`validation_has_yozume`] with rule B's longer alternatives
-/// ([`crate::rule_b_deep`], `PIPELINE_VERSION` 0.18.0; review 2026-11-27,
-/// item 4): the measurement's rules open rule B's hatch, which skips them in
-/// the gate, so a main line free of yozume at its own distances is asked
+/// ([`crate::rule_b_deep`], `PIPELINE_VERSION` 0.18.0): the measurement's rules open rule B's
+/// hatch, which skips them in the gate, so a main line free of yozume at its own distances is asked
 /// here, at the gate's bound `max_ply`, as the publishing gate asks it.  A
 /// longer alternative that mates: `Some(true)`; one left unresolved
 /// (`rule_b_budget_exhausted`), or no graph to ask on: `None` (fail safe:
@@ -1973,7 +1962,7 @@ pub(crate) fn selected_reply(graph: &Graph, m: &GraphMove) -> Option<Move> {
 ///
 /// At a defence node of the solution tree, an equally long reply outside the
 /// main-line candidates `P(m)` (変同駒余り: the attacker can answer it and keep
-/// material in hand) is left out (owner decision 2026-09-19, `PIPELINE_VERSION`
+/// material in hand) is left out (`PIPELINE_VERSION`
 /// 0.9.0).  The runtime defender plays the longest reply with the smallest USI;
 /// without this it could pick such a reply and let the player finish with
 /// pieces in hand on a puzzle rule C accepts.

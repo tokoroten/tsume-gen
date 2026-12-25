@@ -1,6 +1,6 @@
-//! Rule G of `docs/rules.md`: no inert board piece (無駄駒).
+//! Rule G of the composition rules: no inert board piece (無駄駒).
 //!
-//! Port of the rule G block of `tools/puzzle-pipeline/src/solve.ts`
+//! Port of the rule G block of the TypeScript pipeline
 //! (`analyzeInertPieces`).  A composed tsume may not carry a board piece that
 //! takes no part in the solution, and "takes part" is a statement about the
 //! **solution tree** and about the wrong checks the defender has to refute, never
@@ -47,9 +47,8 @@ thread_local! {
 
 /// Asks clause (e)'s questions once each on the gate's node budget (the
 /// `budget` of [`analyze_inert_pieces`]) instead of rule B's ladder
-/// ([`first_mate`]: 200,000 nodes, then 10M -> 50M).  The browser's gate
-/// (`tools/tsume-solver-wasm`) turns it on, so that rule G stays within the
-/// memory its budget was sized for; the bound is the same (the effective cap),
+/// ([`first_mate`]: 200,000 nodes, then 10M -> 50M).  The browser's gate turns it on, so that rule
+/// G stays within the memory its budget was sized for; the bound is the same (the effective cap),
 /// and a budget-out is undecided either way (`rule_g_budget_exhausted`).  This
 /// thread's setting.
 pub fn set_clause_e_gate_budget(on: bool) {
@@ -141,7 +140,7 @@ fn chebyshev(a: usize, b: usize) -> usize {
 
 /// `true` when the piece standing on `from` attacks `target` given the blockers of
 /// `board`.  Walks the mover's own rays, exactly as `isSquareAttacked` does for a
-/// single piece in `packages/core-rules`.
+/// single piece in the TypeScript rules.
 fn piece_attacks(board: &[u8; 81], from: usize, target: usize) -> bool {
     let code = board[from] as usize;
     let tables = &TABLES;
@@ -361,7 +360,7 @@ fn collect_attackers(position: &Position, target: usize, into: &mut HashSet<usiz
 /// A piece (a)-(d) leave inert is still active under clause (e) when it stands
 /// on a square that alone keeps out a check that would mate within the
 /// effective cap of rule B's longer alternatives ([`Occupancy::activity`];
-/// since `PIPELINE_VERSION` 0.18.0, owner 2026-11-27).
+/// since `PIPELINE_VERSION` 0.18.0).
 ///
 /// `graph` must be a proven mate graph and `attacker` the attacking colour.
 /// `budget` is the node budget of each clause (d) question (and of each
@@ -594,7 +593,7 @@ impl Occupancy {
     /// the question ran out of budget.  A fresh classical df-pn prober on
     /// `budget` nodes ([`ClassicalProber::reply_holds`]) answers each question
     /// once, so no answer depends on the order of the questions.  Mirrors
-    /// `replyHolds` in `tools/puzzle-pipeline/src/solve.ts`.
+    /// `replyHolds` in the TypeScript pipeline.
     fn reply_holds(&mut self, defense: &mut Position, bound: u32, reply: Move) -> Outcome {
         let key = (crate::sfen::to_sfen(defense), bound, reply.usi_key());
         if let Some(&verdict) = self.replies.get(&key) {
@@ -615,21 +614,21 @@ impl Occupancy {
     /// cap (`self.cap`, rule B's effective cap) **of the diagram**, inert when
     /// every such check is refuted within it, undecided when none mates but one
     /// ran out of budget.  Until `PIPELINE_VERSION` 0.17.0 the bound was the
-    /// node's distance (a mate no longer than the node's own); since 0.18.0
-    /// (owner 2026-11-27) it is rule B 0.18.0's measure: at a node of ply `k`
-    /// the check (move `k + 1`) is asked "mate within `cap - (k + 1)`?".
+    /// node's distance (a mate no longer than the node's own); since 0.18.0 it is rule B 0.18.0's
+    /// measure: at a node of ply `k` the check (move `k + 1`) is asked "mate within `cap - (k +
+    /// 1)`?".
     ///
     /// The piece is taken off and handed, unpromoted, to the defender (rule D's
     /// removal, the strict-tsume convention).  A check of that position whose
     /// USI no legal move of the node has is a move the piece forbids.  The
     /// questions are asked the way rule B asks its deep questions
-    /// ([`first_mate`], item E1: every question on 200,000 nodes, then the open
+    /// ([`first_mate`]: every question on 200,000 nodes, then the open
     /// ones up the 10M -> 50M ladder, fresh tables each, on the gate's prober),
     /// or, under [`set_clause_e_gate_budget`], once each on `budget` nodes of a
     /// fresh prober.  An identical question (the same position after the
     /// check, the same bound) is asked once across pieces.  The verdict does
     /// not depend on the order of the questions.  Mirrors `occupancyActivity`
-    /// in `tools/puzzle-pipeline/src/solve.ts`.
+    /// in the TypeScript pipeline.
     fn activity(&mut self, nodes: &mut [AttackNode], square: usize) -> Activity {
         let attacker = self.attacker;
         let defender = opponent(attacker);

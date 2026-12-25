@@ -128,7 +128,7 @@ impl Move {
     /// The movers whose promotion df-pn tries before the non-promoting twin
     /// ([`Move::promotion_first`]): bishop, rook and pawn, whose promoted piece
     /// keeps every move of the unpromoted one, so the promotion mates whenever
-    /// the twin does (owner 2026-11-16, solver 1.7.0).  Silver, knight and lance
+    /// the twin does (solver 1.7.0).  Silver, knight and lance
     /// lose moves when they promote and keep the plain order.
     pub const PROMOTION_FIRST: [u8; 3] =
         [crate::piece::PT_P, crate::piece::PT_B, crate::piece::PT_R];
@@ -137,11 +137,11 @@ impl Move {
     /// its non-promoting twin wherever the two stand side by side with the
     /// non-promotion first -- which is how both USI order and the move
     /// generator's order place them -- and leaves every other move where it
-    /// is.  A search-order change only (solver 1.7.0, owner 2026-11-16): the
+    /// is.  A search-order change only (solver 1.7.0): the
     /// df-pn provers expand an attack node's checks in this order, so a mate
     /// that both twins give is usually proven through the stronger promoted
     /// piece first.  Verdicts never depend on it; node counts do.  Mirrors
-    /// `promotionFirst` in `packages/solver/src/cdfpn.ts`.
+    /// `promotionFirst` in the TypeScript solver.
     pub fn promotion_first(moves: &mut [Move]) {
         let mut index = 0;
         while index + 1 < moves.len() {
@@ -718,7 +718,7 @@ impl Position {
     ///
     /// Both facts are properties of shogi, not of the reference implementation, so
     /// the resulting legal-move set is identical to the clone-and-test version in
-    /// `packages/core-rules`.
+    /// the TypeScript rules.
     pub fn check_info(&self, color: u8) -> CheckInfo {
         match self.king_scan(color, false) {
             None => CheckInfo {

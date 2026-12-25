@@ -1,5 +1,5 @@
 //! The lock-free tables of the parallel classical df-pn prober
-//! (`--prober-threads`, [`crate::cdfpn`]; `docs/experiments/par-dfpn/README.md`).
+//! (`--prober-threads`, [`crate::cdfpn`]).
 //!
 //! [`SeqTable`] maps random 128-bit keys to one 64-bit word of data plus 24
 //! bits of caller metadata, for any number of threads at once, and no thread
@@ -55,15 +55,13 @@ const VISIT_NONE: u8 = 0;
 const VISIT_ENTER: u8 = 1;
 const VISIT_LEAVE: u8 = 2;
 
-/// Slots per bucket: one 64-byte line (2026-10-28: four slots on two
-/// lines before; one line is 4-8 % faster at P=4-12,
-/// `docs/experiments/solver-scaling/README.md` §15).
+/// Slots per bucket: one 64-byte line (four slots on two
+/// lines before; one line is 4-8 % faster at P=4-12).
 const WAYS: usize = 2;
 /// Live entries, as a percentage of the slots, at which a sweep is due
 /// ([`SeqTable::needs_sweep`]); the tests' `SeqTable::with_sweep_at` overrides it.
 /// 90 since 2026-10-28 (30 before: with one-line buckets a full bucket
-/// replaces its cheapest slot, and fewer sweeps are 1.03x at P=4-8,
-/// `docs/experiments/solver-scaling/README.md` §15).
+/// replaces its cheapest slot, and fewer sweeps are 1.03x at P=4-8).
 pub const SWEEP_AT_PERCENT: usize = 90;
 /// Priorities the sweep tells apart (larger ones count as the largest).
 const SWEEP_CLASSES: usize = 512;

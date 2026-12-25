@@ -1,15 +1,14 @@
-//! Reduction v5, the two kinds (`docs/rules.md`): the main-line-preserving
+//! Reduction v5, the two kinds: the main-line-preserving
 //! reduction and up to K length-preserving ones, from the rule B entry.
 
 use super::*;
 
 /// The number of length-preserving reductions rule D v5 emits from an input
-/// without yozume (`K`, owner decision 2026-10-09, `docs/rules.md`).
+/// without yozume (`K`).
 pub const LENGTH_K: usize = 2;
 
 /// The number of length-preserving reductions rule D v5 emits from an input the
-/// rule B entry let in (`K_y`, owner decision 2026-10-09 17:50 JST,
-/// `docs/experiments/yozume-reduce/REPORT.md` §5).
+/// rule B entry let in (`K_y`).
 pub const LENGTH_K_YOZUME: usize = 2;
 
 /// The rejection of an input the rule B entry let in when no reduction step
@@ -86,15 +85,13 @@ pub struct TwoKindsOptions {
     /// most), also capped at `1 + length_k` so `length_k` 0 keeps one output per
     /// input; the frozen number is [`LENGTH_K_YOZUME`].
     pub length_k_yozume: usize,
-    /// The rule B entry (V1 of `docs/experiments/yozume-reduce/REPORT.md`, owner
-    /// decision 2026-10-09 17:50 JST): an input the strict entry refuses for rule
-    /// B alone (`first_move_not_unique`, `yozume_in_main_line`) is let in and
-    /// yields length-preserving reductions only, each step judged by the full
+    /// The rule B entry: an input the strict
+    /// entry refuses for rule B alone (`first_move_not_unique`, `yozume_in_main_line`) is let in
+    /// and yields length-preserving reductions only, each step judged by the full
     /// acceptance test.  On by default (it is part of rule D v5); the workshop
     /// gate turns it off.
     pub rule_b_entry: bool,
-    /// The C/G entry (owner decision 2026-10-10, `reduce --cg-entry`,
-    /// `docs/experiments/ply13/README.md` §13): an input the strict entry
+    /// The C/G entry (`reduce --cg-entry`): an input the strict entry
     /// refuses for rules C and/or G alone (`koma_amari`, `inert_*`; with
     /// [`TwoKindsOptions::rule_b_entry`] also together with rule B's reasons)
     /// is let in and **repaired**: spare attacker hand material is handed back
@@ -125,7 +122,7 @@ impl Default for TwoKindsOptions {
 }
 
 impl TwoKindsOptions {
-    /// The frozen numbers of `docs/rules.md` (K = 2, K_y = 2), rule B entry on.
+    /// The frozen numbers of the composition rules (K = 2, K_y = 2), rule B entry on.
     pub const fn frozen() -> Self {
         Self {
             length_k: LENGTH_K,
@@ -170,12 +167,12 @@ pub struct ReducedSet {
     /// (measurement only, never written to a record).
     pub trace: Option<TwoKindsTrace>,
     /// The budget-outs behind [`ReducedSet::main_line`] (`reduction.minimality`,
-    /// `budgetOutChecks`, `budgetOutStages`; owner 2026-10-22).
+    /// `budgetOutChecks`, `budgetOutStages`).
     pub main_line_budget_outs: BudgetOutTally,
     /// The budget-outs behind every length-preserving reduction (one tally for
     /// all of them: the attempts' chains share their checks).
     pub length_budget_outs: BudgetOutTally,
-    /// The early stop ([`stopped`], owner 2026-10-25): a check that counts
+    /// The early stop ([`stopped`]): a check that counts
     /// ended out of budget and the reducer stopped there.  The record is then
     /// a budget-out: [`ReducedSet::main_line`] is the input itself (nothing
     /// removed), no length-preserving reduction, both tallies
@@ -221,8 +218,8 @@ pub fn reduce_two_kinds_seeded(
     )
 }
 
-/// Rule D v5 (`PIPELINE_VERSION` 0.13.0, owner decision 2026-10-09,
-/// `docs/rules.md` "Reduction v5"): from one input, the **main-line-preserving**
+/// Rule D v5 (`PIPELINE_VERSION` 0.13.0,
+/// "Reduction v5"): from one input, the **main-line-preserving**
 /// reduction and up to `K` **length-preserving** reductions with pairwise
 /// different displayed main lines.
 ///
@@ -258,11 +255,11 @@ pub fn reduce_two_kinds_seeded(
 /// log, which then goes on to the thread's (`--emit-budget-outs`) as before.
 ///
 /// The first check that counts ([`BudgetOut::counts`]) and ends out of budget
-/// stops the call (owner 2026-10-25, [`stopped`]): no other check of this
+/// stops the call ([`stopped`]): no other check of this
 /// input runs, and the input comes back as a budget-out
 /// ([`ReducedSet::stopped`]; rejected [`REDUCE_BUDGET_OUT`] behind a relaxed
-/// entry).  Whether a record stops is the same for every `--jobs`: every chain runs to its fixpoint unless one stops, each
-/// chain's committed checks are the sequential loop's, so some chain meets a
+/// entry).  Whether a record stops is the same for every `--jobs`: every chain runs to its fixpoint
+/// unless one stops, each chain's committed checks are the sequential loop's, so some chain meets a
 /// counted budget-out exactly when the sequential loop does.
 pub fn reduce_two_kinds(
     solver: &mut Solver,
@@ -545,7 +542,7 @@ pub(super) fn reduce_two_kinds_unlogged(
     let orders: Vec<Vec<Candidate>> = (0..options.attempts)
         .map(|attempt| attempts.rng_for_attempt(attempt).shuffle(&candidates))
         .collect();
-    // The rule B entry (`docs/experiments/yozume-reduce/REPORT.md` §3.6): until a
+    // The rule B entry: until a
     // step is accepted every attempt tests the same single removals on the same
     // diagram, so either every attempt takes a step or none does.  The first
     // attempt's pass decides; the others are not run when it takes none, which
@@ -850,7 +847,7 @@ pub(super) fn entry_verdict_at(
     // The entry check publishes its reasons, and a refutation the prefilter
     // proves is reported with the mate gate's reasons even where the exact
     // search would have run out of budget, so the entry takes the fast path
-    // only together with the construction (item 1), never with the prefilter
+    // only together with the construction, never with the prefilter
     // alone.
     let fast = if CONSTRUCT_ON.load(Ordering::Relaxed) {
         fast_validate(
@@ -888,7 +885,7 @@ pub(super) fn entry_verdict_at(
         // The fast path ran out of budget: the entry's budget-out (the ladder
         // climbs; on the last rung the input is rejected
         // `solver_budget_exhausted`), never the one-thread full-width search
-        // on the same budget (solver 1.4.0, owner 2026-11-05).
+        // on the same budget (solver 1.4.0).
         Fast::BudgetOut { .. } => EntryVerdict {
             reasons: fast_budget_out_reasons(),
             distance: None,

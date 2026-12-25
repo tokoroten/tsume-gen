@@ -5,7 +5,7 @@
 use super::*;
 
 /// How one reduction step is judged (rule D v5, `PIPELINE_VERSION` 0.13.0,
-/// `docs/rules.md` "Reduction v5"; the main-line condition as of 0.14.0).
+/// "Reduction v5"; the main-line condition as of 0.14.0).
 ///
 /// * [`StepRule::Length`]: the acceptance test alone, `accepted(y)` -- the only
 ///   judgement before 0.13.0.  The main line may change.
@@ -13,7 +13,7 @@ use super::*;
 ///   `paths` (`Π(y) ⊆ Π(z)`).  `paths` are those of the diagram `z` the step
 ///   starts from; after an accepted step they are the new diagram's
 ///   ([`StepRule::after`]) and can only shrink.  Through 0.13.0 the displayed main
-///   line of `y` also had to equal that of `z`; the owner dropped that condition
+///   line of `y` also had to equal that of `z`; that condition was dropped
 ///   on 2026-10-27 because the displayed line's tie-break (the smallest USI)
 ///   depends on the board's orientation, so a mirrored diagram could get the
 ///   other verdict.  Since `λ(y) ∈ Π(y)`, the step now keeps *some* main line
@@ -772,7 +772,7 @@ pub(super) fn beats_best(candidate: &Position, best: &Position, attacker: u8) ->
         return hand < best_hand;
     }
     // "Smaller SFEN" is the frozen pre-2026-10-04 spelling (hands P L N S G B R), so
-    // the written hand order does not move the tie-break (`docs/rules.md` D).
+    // the written hand order does not move the tie-break (rule D).
     to_legacy_sfen_key(candidate) < to_legacy_sfen_key(best)
 }
 
@@ -792,12 +792,12 @@ pub enum MainLinePaths {
 /// Everything the reducer learns about one candidate diagram from the single
 /// solve its acceptance test performs.
 ///
-/// Port of `ReductionCheck` in `tools/puzzle-pipeline/src/stages.ts`.
+/// Port of `ReductionCheck` in the TypeScript pipeline.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReductionCheck {
     /// The reducer's acceptance test (rule D): structural validity plus an exact,
     /// minimum, unique-first-move mate of the target length that also satisfies
-    /// the orthodox composition rules A-C, F **and** G of `docs/rules.md`.
+    /// the orthodox composition rules A-C, F **and** G.
     pub accepted: bool,
     /// The same test with rule G alone excluded, which is what the inert sweep of
     /// rule D v3 steps on: a sweep round may hand back a diagram that still
@@ -895,8 +895,7 @@ pub(super) fn check_reduction_at(
     let traced = trace.then(crate::clock::Instant::now);
     // An acceptance test publishes no reasons: beside a definite rejection it
     // does not ask rule B's longer alternatives, whose budget-out would only
-    // climb the ladder (`TsumeRules::skip_rule_b_deep_when_rejected`, review
-    // 2026-11-27, item 1).
+    // climb the ladder (`TsumeRules::skip_rule_b_deep_when_rejected`).
     let rules = options.rules.skipping_rule_b_deep_when_rejected(true);
     let fast = fast_validate(
         position,
@@ -933,7 +932,7 @@ pub(super) fn check_reduction_at(
     // which the ladder takes to its next rung and the last rung logs
     // (`--emit-budget-outs`, `reduction.minimality` `unverified`).  The
     // one-thread full-width search is not run again on this budget (solver
-    // 1.4.0, owner 2026-11-05).
+    // 1.4.0).
     if let Fast::BudgetOut { .. } = fast {
         if let Some(traced) = traced {
             eprintln!(

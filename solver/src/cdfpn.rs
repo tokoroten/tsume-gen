@@ -1,4 +1,4 @@
-//! Classical df-pn prober (solver v3, item 2; owner instruction 2026-10-09).
+//! Classical df-pn prober (solver v3).
 //!
 //! # What it answers
 //!
@@ -6,7 +6,7 @@
 //! [`crate::solver::UselessInterposition::Classical`]
 //! -- exactly the question the exact solver's credit oracle
 //! ([`crate::solver::Solver`]'s `oracle`) answers, by exactly the same rules
-//! (`docs/rules.md` rule F, "The credit oracle"):
+//! (rule F, "The credit oracle"):
 //!
 //! * an ATTACK node mates within `b` when `b > 0` and some legal check's child
 //!   mates within `b - 1`;
@@ -44,17 +44,17 @@
 //! Every edge lowers the bound, except the credit edge into `E`, which keeps it
 //! at most equal and spends a piece of the defender's hand, and the virtual
 //! edges, which stay at `D`; so the graph is acyclic (the measure of
-//! `docs/rules.md`, plus the order Gate > Sub > Ecap/Witness among the virtual
+//! the composition rules, plus the order Gate > Sub > Ecap/Witness among the virtual
 //! nodes of one `D`) and df-pn needs no cycle handling.
 //!
 //! The transposition table keys a real node by `(bound, position)` and a virtual
 //! one by `(bound, D's position, kind, drop)`.  A second, bound-independent
 //! table keeps per position the smallest bound proven mate and one more than
 //! the largest proven not mate (sound because the verdict is monotone in the
-//! bound, `docs/rules.md` rule F), and a pure mate (one that used no rule F)
-//! also answers the same board with no less attacker hand (owner idea 4', the
+//! bound, rule F), and a pure mate (one that used no rule F)
+//! also answers the same board with no less attacker hand (the
 //! credit oracle's dominance table).  All three tables have the fixed caps and
-//! the deterministic garbage collection of item 3.
+//! the deterministic garbage collection.
 //!
 //! Children are tried in USI order and the search is deterministic; the node
 //! budget counts expanded nodes and is never time.
@@ -92,7 +92,7 @@
 //! searched again; so a `MATE` or `REFUTED` answer is the one-thread
 //! prober's, whatever the threads did.  What depends on the threads is the
 //! node count (`stats.nodes` counts every thread's expansions) and whether a
-//! budget suffices.  `docs/experiments/par-dfpn/README.md`.
+//! budget suffices.
 
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
@@ -128,11 +128,11 @@ const INF: u32 = u32::MAX;
 /// Largest value a *sum* of child numbers may reach.
 const NEAR_INF: u32 = u32::MAX - 1;
 
-/// The most entries the (bound-specific) df-pn table keeps (item 3).
+/// The most entries the (bound-specific) df-pn table keeps.
 pub const CDFPN_TABLE_CAP: usize = (1 << 22) / 8 * 7;
-/// The most positions the bound-interval table keeps (item 3).
+/// The most positions the bound-interval table keeps.
 pub const CDFPN_INTERVAL_CAP: usize = (1 << 22) / 8 * 7;
-/// The most boards the pure-mate dominance table keeps (item 3).
+/// The most boards the pure-mate dominance table keeps.
 pub const CDFPN_DOMINANCE_CAP: usize = (1 << 17) / 8 * 7;
 /// The largest bound the interval table keeps exactly.
 const INTERVAL_BOUND_MAX: u32 = 253;
@@ -241,7 +241,7 @@ enum Expanded {
     Children { impure: bool },
 }
 
-/// One table entry: the node's numbers, the work spent under it (item 3's
+/// One table entry: the node's numbers, the work spent under it (the
 /// garbage collection keeps the expensive ones) and, for a proof, whether it
 /// was pure.
 #[derive(Clone, Copy, Debug, Default)]
@@ -342,7 +342,7 @@ pub struct CdfpnStats {
     /// With [`ClassicalProber::count_repetitions`] on (measurement): real
     /// nodes expanded whose position (board, hands, side to move) is already
     /// on the search's own path above them.  The bounded search never cuts
-    /// them (module docs of `crate::rule_b_deep`, item E2).
+    /// them (module docs of `crate::rule_b_deep`).
     pub repetitions: u64,
 }
 
@@ -364,7 +364,7 @@ pub fn leaf_search() -> bool {
 
 /// Whether the df-pn loop keeps its children's numbers instead of reading
 /// every child from the table again before each descent (one thread
-/// 2026-10-27, the parallel loop 2026-10-28; owner: node counts may change,
+/// 2026-10-27, the parallel loop 2026-10-28; node counts may change,
 /// the rating maps each solver version with its own table): always, except
 /// with the leaf search off (`TSUME_CDFPN_LEAF=0`, tests only), which keeps
 /// the TypeScript prober's search order.  `TSUME_CDFPN_REREAD=1`, which
@@ -915,8 +915,7 @@ pub struct EntryProbe {
     pub budget_exhausted: bool,
 }
 
-/// The RL entry (owner decision 2026-10-10, `docs/experiments/ply13/README.md`
-/// §7 and §12): "is `position` mate within `max_ply` rule-F plies, and how
+/// The RL entry: "is `position` mate within `max_ply` rule-F plies, and how
 /// long is the shortest mate", answered by the classical prober alone.
 ///
 /// The root is normalised exactly as the publishing gate's fast path
@@ -1033,7 +1032,7 @@ pub fn classical_disproof_kind(
 }
 
 /// The kind of the refutation [`entry_probe`] just answered (`probe --engine
-/// cdfpn`'s `disproofKind`, owner request 2026-11-16): call it right after
+/// cdfpn`'s `disproofKind`): call it right after
 /// `entry_probe(prober, position, max_ply, _)` returned `REFUTED`, on the same
 /// prober (its tables still hold that question).  Measurement only: it
 /// reads the tables and changes no verdict, length or node count

@@ -1,6 +1,6 @@
 //! Piece encoding, direction tables, and attack masks.
 //!
-//! Mirrors `packages/core-rules/src/index.ts` exactly: piece types are ordered
+//! Mirrors the TypeScript rules exactly: piece types are ordered
 //! `P L N S G B R K`, hand pieces are the first seven, files run 9->1 left to
 //! right (file index 0 is USI file 9) and ranks run a->i top to bottom (rank
 //! index 0 is USI rank `a`).  Black (`b`) moves toward rank `a`, i.e. toward
@@ -32,7 +32,7 @@ pub const FLAG_PRESENT: u8 = 32;
 /// identity.  SFEN text does not use it; see [`SFEN_HAND_ORDER`].
 pub const HAND_PIECES: [u8; 7] = [PT_P, PT_L, PT_N, PT_S, PT_G, PT_B, PT_R];
 /// The order `to_sfen` writes hands in: USI standard rook, bishop, gold, silver,
-/// knight, lance, pawn (core-rules `SFEN_HAND_ORDER`, owner decision 2026-10-04).
+/// knight, lance, pawn (core-rules `SFEN_HAND_ORDER`).
 pub const SFEN_HAND_ORDER: [u8; 7] = [PT_R, PT_B, PT_G, PT_S, PT_N, PT_L, PT_P];
 /// Canonical piece totals of a shogi set (`MATERIAL_TOTAL`).
 pub const MATERIAL_TOTAL: [u8; 7] = [18, 4, 4, 4, 4, 2, 2];

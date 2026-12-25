@@ -1,9 +1,9 @@
-//! The exported search graph, in compact form (owner 2026-10-07).
+//! The exported search graph, in compact form.
 //!
 //! The graph is published (`--graph full|pruned`, `stats.nodesNonFutile`, the
 //! pipeline's main-line rules), so its *contents* are fixed: every node, every
 //! edge, every field, in creation order.  (Under rule F `classical` a horizon
-//! node other than the root records only its escape, `docs/rules.md` rule F
+//! node other than the root records only its escape, rule F
 //! "The horizon escape"; [`OmittedReplies`] keeps the feature counts of the
 //! rest.)  Only the in-memory representation is compact:
 //!
@@ -40,7 +40,7 @@ pub(crate) const NO_NODE: u32 = u32::MAX;
 /// attack flag).  All ones is "no distance".  Every distance up to
 /// [`MAX_GRAPH_DISTANCE`] is exact, and none is ever rounded: a larger one
 /// panics, and [`super::MAX_PLY`] keeps every distance a search records below
-/// it (Codex review of stage2c, 2026-10-08).
+/// it.
 const NO_DISTANCE: u16 = 0x1FFF;
 /// The largest distance a graph stores.
 pub(crate) const MAX_GRAPH_DISTANCE: u32 = 0x1FFE;
@@ -128,7 +128,7 @@ fn distance_of(byte: u8, flags: u8) -> Option<u32> {
 /// One edge of the solution graph: 10 bytes.
 ///
 /// `refutation` is the defender's escape a refuted edge records; `useless` marks
-/// a 無駄合 (`docs/rules.md` rule F).  Only ever set under
+/// a 無駄合 (rule F).  Only ever set under
 /// [`super::UselessInterposition::Prune`] and
 /// [`super::UselessInterposition::Classical`], such a reply is excluded from
 /// its node's distance and from the designated main line, yet it stays in the
@@ -364,7 +364,7 @@ pub struct NodeSpec {
     pub moves: Vec<GraphMove>,
 }
 
-/// The replies a **horizon escape** (`docs/rules.md` rule F, stage 2) did not
+/// The replies a **horizon escape** (rule F, stage 2) did not
 /// record, counted the way the graph-wide difficulty features count a recorded
 /// reply, so those features keep their values.  Every reply it counts is a
 /// defender reply at a REFUTED defense node.

@@ -1,4 +1,4 @@
-//! Small helpers shared with `tools/puzzle-pipeline/src/util.ts`.
+//! Small helpers shared with the TypeScript pipeline.
 
 use serde_json::Value;
 
@@ -62,7 +62,7 @@ pub fn iso_8601(epoch_seconds: i64) -> String {
 
 /// Formats Unix milliseconds as Japan Standard Time with milliseconds,
 /// `YYYY-MM-DDTHH:MM:SS.mmm+09:00` (the catalog records' `solvedAt` and
-/// `reducedAt`, [`crate::record_clock`]; the owner reports in JST, 2026-10-01).
+/// `reducedAt`, [`crate::record_clock`]).
 pub fn iso_8601_jst_ms(epoch_millis: i64) -> String {
     let local = epoch_millis + 9 * 3_600_000;
     let millis = local.rem_euclid(1000);

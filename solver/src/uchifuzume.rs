@@ -1,5 +1,5 @@
 //! Uchifuzume (打歩詰) on a main line: the Rust match of the TypeScript
-//! `lineUchifuzume` (`tools/puzzle-pipeline/src/tesuji-line.ts`), whose
+//! `lineUchifuzume`, whose
 //! definitions are the canonical ones (a replay, no search).
 //!
 //! - `ufz`: at each attacker turn, the pawn drops legal when a mating pawn drop
@@ -199,8 +199,7 @@ pub fn emit() -> bool {
 /// an attack node with a mating pawn drop; a 回避 is a route only when the
 /// real game does not mate within the same plies, and `unconfirmed` counts
 /// the relaxed mates it does mate in (or does not settle).
-// 3: Codex review r5 (2026-11-29), items 2 and 3; tools/lean-tsume/MAPPING.md
-// (branch wip/lean-tsume-1128) section 2, item 5 (2026-11-29): the confirmation.
+// 3 since 2026-11-29: the confirmation.
 pub const ROUTES_VERSION: u32 = 3;
 
 /// The relaxed question's budget ladder (cumulative nodes, a fresh prober a
@@ -424,7 +423,7 @@ impl Routes {
 
 /// The uchifuzume routes of the solved `graph` (the gate's at its bound
 /// `max_ply`, the attacker `attacker` to move at the root; mate in
-/// `mate_ply`) with its designated main line `main_line` (owner 2026-11-28: the
+/// `mate_ply`) with its designated main line `main_line` (the
 /// tree is built as the game is, and the routes are judged over it).  A route
 /// is a line of at most `mate_ply` plies (rule F counting) whose last move is
 /// a mating pawn drop, were it legal.  Over the solution tree (the attack
@@ -638,9 +637,8 @@ pub fn routes(
             match answer {
                 Outcome::Mate => {
                     // The shortest: the first even bound that mates.  A bound
-                    // that runs out of budget settles nothing (Codex review
-                    // r5, 3): the length is then only bounded, from below by
-                    // that bound and from above by `left`.
+                    // that runs out of budget settles nothing: the length is then only bounded,
+                    // from below by that bound and from above by `left`.
                     let budget = MINIMISE_BUDGET_FOR_TESTS
                         .with(std::cell::Cell::get)
                         .unwrap_or(ROUTE_BUDGETS[1]);

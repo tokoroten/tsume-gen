@@ -1,6 +1,5 @@
-//! Full position keys of the unbounded prover's tables (Codex review r3,
-//! 2026-11-28): every table compares the whole position, never a hash alone,
-//! so two positions with the same hash can never share an entry.
+//! Full position keys of the unbounded prover's tables: every table compares the whole position,
+//! never a hash alone, so two positions with the same hash can never share an entry.
 //!
 //! A [`Key`] packs a node's position and kind into 448 bits: the 81 squares
 //! (5 bits each), the kind (2 bits; it fixes the side to move: an attack node
@@ -10,7 +9,7 @@
 //! squares hold valid piece codes (no promoted gold or king), with at most one
 //! king a side, and whose material is within a shogi set's ([`fits`]): on
 //! those the key is injective (an empty square's code 15 is that of a promoted
-//! black king, which [`fits`] refuses; Codex review r4).  The prover answers
+//! black king, which [`fits`] refuses).  The prover answers
 //! `Unknown` for any other root ([`super::NoMateProver::prove`]), and moves
 //! keep all of it.
 //!
@@ -364,7 +363,7 @@ mod tests {
         assert!(checked > 1000);
     }
 
-    /// Codex review r4 (2026-11-28): on the positions [`fits`] takes, the key
+    /// On the positions [`fits`] takes, the key
     /// tells every piece apart -- each type, promoted or not, of either colour
     /// on one square, against the empty square and each other -- and the kind
     /// (the side to move); a promoted gold or king (a promoted black king's

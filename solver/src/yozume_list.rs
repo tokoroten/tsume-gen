@@ -1,7 +1,6 @@
-//! The per-row **yozume list** (`defects.yozume.list`, v1; design
-//! `docs/catalog/YOZUME_LIST.md`, owner 2026-11-30 / 12-01).
+//! The per-row **yozume list** (`defects.yozume.list`, v1).
 //!
-//! A **measurement**, never a verdict: rule B (`docs/rules.md`) still decides
+//! A **measurement**, never a verdict: rule B still decides
 //! `yozume_in_main_line` / `first_move_not_unique` and the status, and nothing
 //! here reads back into them.  The list is built from what the gate already
 //! has -- the solution graph of the gate, the designated main line and rule B's
@@ -62,8 +61,7 @@
 //!   side of it), `origin` (the same piece type to the same square, promoting
 //!   alike, from another square), `other` -- and `mergesIn` (`rejoin.ply - p`
 //!   for a `transposition`, null for a detour or without a rejoin).
-//! * `tesuji`: null here; the ingest fills it (`tools/catalog/yozumelist.py`,
-//!   the main line's TS features on `line`).
+//! * `tesuji`: null here; the ingest fills it (the main line's TS features on `line`).
 //! * `grade`, the lightest that applies ([`Grade`], design §5): `allowed`
 //!   (`mergedTwin`), `equivalent` (`diff` not `other`, a `transposition`,
 //!   `mergesIn <= 2`), `nearEnd` (branching with 3 plies of the main line
@@ -111,7 +109,7 @@ use crate::solver::{Graph, Outcome};
 
 /// `defects.yozume.list.v`.
 pub const VERSION: u32 = 1;
-/// The items kept (owner 2026-12-01), and the
+/// The items kept, and the
 /// unresolved checks listed.
 pub const ENTRY_CAP: usize = 10;
 /// An item's line is kept when it ends within this many plies of the diagram.
@@ -905,9 +903,8 @@ pub fn longer_entry(c: &WrongCheck, main_move: &str) -> Entry {
     let first = c
         .first
         .filter(|f| f.verdict == crate::cdfpn::unbounded::NoMate::Mate && f.settled);
-    // The oracle's mate taken on its word (the production default, owner
-    // 2026-12-01): its length, `evidence: "kh"` (an audit's certified mate
-    // makes it ours).
+    // The oracle's mate taken on its word (the production default): its length, `evidence: "kh"`
+    // (an audit's certified mate makes it ours).
     let kh = c
         .oracle
         .as_ref()

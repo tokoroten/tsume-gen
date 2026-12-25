@@ -1,10 +1,10 @@
 //! The machine's available physical memory, for the default of
-//! `--rule-b-unbounded-memory-gb` (owner 2026-11-29): what the OS reports
+//! `--rule-b-unbounded-memory-gb`: what the OS reports
 //! available now, less a reserve:
 //!
 //! * Windows: `GlobalMemoryStatusEx`'s `ullAvailPhys`.
-//! * Linux: `/proc/meminfo`'s `MemAvailable`, and in a container (vast runs
-//!   in Docker, where `/proc/meminfo` shows the host's memory) at most the
+//! * Linux: `/proc/meminfo`'s `MemAvailable`, and in a container (Docker,
+//!   where `/proc/meminfo` shows the host's memory) at most the
 //!   cgroup's room: v2 `memory.max` less `memory.current`, v1
 //!   `memory.limit_in_bytes` less `memory.usage_in_bytes` (`max` or a huge
 //!   value: no limit).
@@ -22,8 +22,7 @@
 //! it), so a value that differs between machines or runs changes timing,
 //! never a verdict.
 
-/// The memory kept free for the rest of the machine (owner: the PC keeps
-/// 5 GB free).
+/// The memory kept free for the rest of the machine (5 GB).
 pub const RESERVE_GB: u64 = 5;
 
 /// The least default bound: one 20M-node prover (3.5 GB) and a combined
@@ -232,7 +231,7 @@ mod tests {
         assert_eq!(default_memory_gb(Some(35 * gb), 0), 5);
     }
 
-    /// A 256 GB, 128-thread machine (vast, 2026-11-29): 250 GB available
+    /// A 256 GB, 128-thread machine: 250 GB available
     /// leaves 5 GB and 64 GB for the threads, 181 GB for the provers (37 of
     /// the largest); the same box on 16 threads admits what 16 threads hold.
     /// No sum overflows, whatever the inputs.

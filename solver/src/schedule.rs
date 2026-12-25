@@ -3,12 +3,12 @@
 //! Every stdin/stdout command that maps records (`validate`, `solve`, `reduce`,
 //! `reduce-accepted`, `probe`, `distill`, `extend`, ...) has the same shape:
 //! read one record per line, do expensive work on it (on one thread, or on
-//! `--prober-threads` threads), write the results in **input order**.  The obvious implementation — read a
-//! fixed batch, `par_iter()` it, join, read the next batch — has a barrier at
+//! `--prober-threads` threads), write the results in **input order**.  The obvious implementation —
+//! read a fixed batch, `par_iter()` it, join, read the next batch — has a barrier at
 //! every batch boundary, and one expensive record inside a batch leaves 31 of 32
 //! cores idle until it finishes.  That was measured: `distill` over 200 mined
 //! records used **33.1 %** of this machine and spent 29 % of its wall clock on
-//! exactly one thread (`docs/benchmarks/compute-utilization-2026-09-13.md` §B).
+//! exactly one thread.
 //!
 //! This module removes the barrier without giving up determinism:
 //!
@@ -37,8 +37,7 @@
 //!
 //! (Until 2026-10-08 a worker could also ask for a second, full-budget run of a
 //! record, for `distill --first-pass-nodes`; that two-pass schedule measured
-//! slower than one pass and had no caller, and was removed,
-//! `docs/experiments/rule-f-bound/REFACTOR.md`.)
+//! slower than one pass and had no caller, and was removed)
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Condvar, Mutex, MutexGuard};
@@ -49,8 +48,7 @@ use anyhow::Result;
 ///
 /// 32 × threads — 1 024 records on this machine — is what it took to keep the
 /// machine at 80 % on a 1 000-source `distill` corpus: at 8 × threads a single
-/// 20-second source stalled the reader often enough to cost 9 % of the wall clock
-/// (`docs/benchmarks/compute-utilization-2026-09-13.md` §B4).  The cost is
+/// 20-second source stalled the reader often enough to cost 9 % of the wall clock.  The cost is
 /// buffered output, a few MiB of JSON for the stages that do not build graphs.
 pub const DEFAULT_IN_FLIGHT_PER_THREAD: usize = 32;
 

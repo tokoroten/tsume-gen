@@ -2,8 +2,7 @@
 //!
 //! The offline strict-tsume rules engine, exact solver and JSONL pipeline stages
 //! for TSUME (spec 9, 10, 11).  It reproduces the semantics of the TypeScript
-//! reference implementation (`packages/core-rules`, `packages/solver`,
-//! `tools/puzzle-pipeline`) exactly, and much faster, so the production pipeline
+//! reference implementation exactly, and much faster, so the production pipeline
 //! can process millions of candidates and re-solve each one dozens of times
 //! during reduction.
 //!
