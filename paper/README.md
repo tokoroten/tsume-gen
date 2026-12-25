@@ -1,18 +1,23 @@
 # Paper
 
-The paper that this repository accompanies, as submitted to the 68th Programming Symposium of the Information Processing Society of Japan (IPSJ), with its figures.
+The paper that this repository accompanies, for the 68th Programming Symposium of the Information Processing Society of Japan (IPSJ), with its figures. This is the version of 2026-12-25, which replaces the earlier one.
 
-- 中山 心太「盤面と正解手順を同時に生成する詰将棋の自動作問：MaskGIT と厳密ソルバによる強化学習」第68回プログラミング・シンポジウム（2027年1月8〜10日）予稿、投稿版。
-- Shinta Nakayama, "Automatic Tsume-Shogi Composition by Jointly Generating the Board and the Solution: Reinforcement Learning with MaskGIT and an Exact Solver," 68th Programming Symposium (IPSJ), January 8–10, 2027, submitted version.
+- 中山 心太「盤面と正解手順を同時に生成する詰将棋の自動作問：MaskGIT と厳密ソルバによる強化学習」第68回プログラミング・シンポジウム（2027年1月8〜10日）予稿、2026-12-25 に差し替えた版。
+- Shinta Nakayama, "Automatic Tsume-Shogi Composition by Jointly Generating the Board and the Solution: Reinforcement Learning with MaskGIT and an Exact Solver," 68th Programming Symposium (IPSJ), January 8–10, 2027, version of 2026-12-25.
 
 The page numbers of the proceedings will be added here once they are published.
 
 | Path | What it is |
 | --- | --- |
-| `prosym-core.pdf` | The paper (Japanese), the version resubmitted on 2026-11-27 |
-| `figures/*.svg`, `figures/*.pdf` | The figures of the paper, in both formats |
-| `figures/m17-examples-clean.jsonl` | The diagrams of Figure A·1 (19 to 23 plies, generated as-is, with no alternative mate found up to 45 plies) |
-| `figures/rule-violations.jsonl` | The counts behind the figure of rule violations |
+| `prosym-core-v2.pdf` | The paper (Japanese), the version of 2026-12-25 |
+| `figures/rule-violations.*` | Figure 1: an example of a diagram that breaks the rules (`.jsonl`: its SFEN) |
+| `figures/overview-core-v2.*` | Figure 2: overview of the generation and the training |
+| `figures/m18-train-curves.*` | Figure 3: validation loss during pre-training |
+| `figures/m18-loss-yield.*` | Figure 4: validation loss and the minimal sound problems at 9 plies |
+| `figures/m18-outcomes.*` | Figure 5: the verdicts and the mate lengths of the paper's generator |
+| `figures/m18-rl-paper-rounds.pdf` | Figure 6: the minimal sound problems in each round of the reinforcement learning |
+| `figures/m18-t13.*` | Figure 7: the effect of asking for the number of the defender's pieces |
+| `figures/m18-examples-long.*` | The figure of the appendix: four problems of 27 and 29 plies, as generated (`.jsonl`: their SFENs) |
 
 `paper/` is not covered by the MIT License of this repository: the copyright of the paper, its figures and the tables behind them is retained by the Information Processing Society of Japan.
 

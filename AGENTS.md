@@ -15,18 +15,14 @@ Section 1 explains the parts, sections 2–5 get everything running with a check
 Each folder has a short README.md.
 
 - `solver/`: a Rust command-line program, `tsume-solver`. It searches for forced mates exactly and judges a position against the usual rules of tsume shogi (Japanese chess mate problems).
-- `generator/generate_min.py`: one PyTorch file that runs the trained generator, a MaskGIT model. It fills in a board, the attacker's pieces in hand and the first moves of the solution (three for the paper's M17 models). It reads the M17 and the M18 weights. There is no training code.
-- `training/restore_m17.py`: rebuilds the pre-training data files from the Hugging Face dataset `tokoroten-jp/tsume-gen-m17-pretraining` (packages in `training/requirements.txt`; run with `--check` to compare SHA-256). Only needed to study or reuse the training data.
+- `generator/generate_min.py`: one PyTorch file that runs the trained generator, a MaskGIT model. It fills in a board, the attacker's pieces in hand and the first moves of the solution (five for the paper's generator). It reads the paper's weights (M18) and those of the previous generation (M17). The training code is in `training/`.
+- `training/`: the training code. `restore_m18.py` / `restore_m17.py` rebuild the pre-training data from the Hugging Face datasets, `pretrain.py` pre-trains, `rl.py` runs the paper's reinforcement learning. Only needed to study or repeat the training (a GPU, tens of GB of data); `training/README.md` has the commands (packages in `training/requirements.txt`).
+- `judge/`: the judge of that reinforcement learning. It needs KomoringHeights, a separate GPL v3 program that is not in this repository (`judge/README.md` has the link and the SHA-256). The sample uses `solver/` instead.
 - `examples/generate_and_judge.py`: the end-to-end script. It downloads weights, generates positions and judges each one with the solver.
 - `examples/quickstart_m18.py`, `examples/conditions_m18.py`: short samples of the M18 weights (generation only).
 - The weights are not in this repository. They are downloaded at run time from the public Hugging Face repository `tokoroten-jp/tsume-gen`. The models are:
-  - `branch-rl-large`: the default, the main weights of the paper.
-  - `branch-rl-large-ema`
-  - `sft-large`
-  - `sft-medium`
-  - `sft-small`: the smallest and fastest.
-  - The comparison runs on the model card: `rl-indep-large-s0`, `rl-indep-large-s1`, `rl-branchonly-large-s0`, `rl-branchonly-large-s1`, each also with `-ema`.
-  - M18, the generation after the paper (up to 15 plies): start with `m18-rl-b2`, or `m18-sft-small-k3-d2a-ema` on a CPU. All names are in `M18_MODELS` in `generator/generate_min.py`; the README section "M18 weights" explains them.
+  - M18, the weights of the paper (up to 15 plies): `m18-sft-large-k5-d2b-ema` is the paper's generator and the default of the scripts, `m18-rl-a1` to `m18-rl-a3` and `m18-rl-b1` to `m18-rl-b3` are the models after its reinforcement learning. Start with `m18-rl-b2`, or `m18-sft-small-k3-d2a-ema` on a CPU. All names are in `M18_MODELS` in `generator/generate_min.py`; the README section "M18 weights" explains them.
+  - M17, the previous generation (up to 11 plies), not used in the paper: `branch-rl-large`, `branch-rl-large-ema`, `sft-large`, `sft-medium`, `sft-small` (the smallest and fastest), and the comparison runs on the model card: `rl-indep-large-s0`, `rl-indep-large-s1`, `rl-branchonly-large-s0`, `rl-branchonly-large-s1`, each also with `-ema`.
   - Weights elsewhere: `--repo-id` (another Hugging Face repository) or `--weights-dir DIR` (local `config.json` and `model.safetensors`).
 
 No account, token, GPU or database is needed. The first setup downloads from rustup, crates.io and PyPI (and download.pytorch.org if you pick the CPU build of PyTorch). After that, the only network access is the weight download from Hugging Face. Once the weights are cached, or with `--weights-dir`, it runs offline.
@@ -37,7 +33,7 @@ No account, token, GPU or database is needed. The first setup downloads from rus
 | --- | --- | --- |
 | Rust | Install with rustup. `solver/rust-toolchain.toml` selects the `stable` channel with `rustfmt` and `clippy` (a default rustup install has them). Windows: the MSVC toolchain needs the Visual Studio Build Tools with "Desktop development with C++". Linux: a C linker (`cc`). macOS: `xcode-select --install`. | `cargo --version` |
 | Python | 3.12 (the tested version) | `python3 --version` (Windows: `python --version`) |
-| Disk | With the CPU build of PyTorch, about 1.5 GB: the Rust build ~0.5 GB, PyTorch, and the weights (343 MB for a large model, about 30 MB for `sft-small`). With the CUDA build (Windows, cu128), the venv alone was about 4.4 GB and pip's cache about 2.6 GB (`--no-cache-dir` keeps none). | — |
+| Disk | With the CPU build of PyTorch, about 1.5 GB: the Rust build ~0.5 GB, PyTorch, and the weights (344 MB for a large model, about 30 MB for `sft-small`). With the CUDA build (Windows, cu128), the venv alone was about 4.4 GB and pip's cache about 2.6 GB (`--no-cache-dir` keeps none). | — |
 | Memory | About 1.5 GB free for the default run on CPU. The measured peak, including the solver, was 0.6–1.3 GB. | — |
 
 **x86_64 CPUs.** The solver is built for x86-64-v3, which needs AVX2 and BMI2. Most CPUs from about 2015 onward have them.
@@ -72,8 +68,8 @@ Expected:
 cargo test --release --lib
 ```
 
-Expected: every test passes (about 64; the exact count depends on the OS, because some tests run on Windows or Linux only).
-- Plain `cargo test --release` also passes (it adds 8 tests of the command line, among them a snapshot of every command's options); `--lib` is the faster one.
+Expected: no test fails (on Windows, 90 pass and 1 is ignored; the count depends on the OS, because some tests run on Windows or Linux only).
+- Plain `cargo test --release` also passes (it adds 11 tests of the command line, among them a snapshot of every command's options); `--lib` is the faster one.
 - Then go back to the repository root (`cd ..`). The rest of this file runs from there.
 
 ## 4. Set up Python
@@ -114,15 +110,15 @@ python examples/generate_and_judge.py --ply 3 --count 8 --seed 1
 **Check 4.** The script prints two summary lines on **stderr**, for example:
 
 ```
-model branch-rl-large (85883664 parameters, 102000 steps), ply 3, 8 samples: {"reducible": 2, "rejected": 4, "sound": 2}; sound at the target length: 2
-seconds: load 0.5, generate 7.2, judge 18.6
+model m18-sft-large-k5-d2b-ema (85925136 parameters, 150000 steps), ply 3, 8 samples: {"rejected": 5, "sound": 3}; sound at the target length: 3
+seconds: load 0.8, generate 15.1, judge 2.3
 ```
 
 On **stdout**, it prints one entry per generated position:
 
 ```
- 2 sound       mate in 3  9/7nl/7sk/9/8P/6SS1/8N/9/9 b - 1
-   main line: 1g2e 1c2d 3f3e
+ 2 sound       mate in 3  8G/6G2/8k/8p/9/6N2/9/9/9 b N2r2b2g4s2n4l17p 1
+   main line: N*2e 1c2c 3b3c
 ```
 
 Every position gets one verdict:
@@ -139,10 +135,10 @@ Every position gets one verdict:
 
 Notes:
 - Some `rejected` positions are normal. The generator is not perfect, which is why every position is judged.
-- Times on one machine (CPU): under 1 s to load once the weights are cached, 3–8 s to generate 8 positions, and 8–19 s to judge them (judging measured with solver 1.8.0; this solver's stricter rule B is slower, more so for long mates).
+- Times on one machine (CPU): under 1 s to load once the weights are cached, 3–15 s to generate 8 positions, and 2–19 s to judge them (the slowest judging was measured with solver 1.8.0; long mates take longer).
 - **Reproducibility.** The same seed on the same kind of device gives the same output. Different devices (cpu, cuda, mps) give different positions for the same seed.
-- **Search bound.** The sample judges up to 13 plies by default (`--max-ply 13`), for speed. The paper's judge went to 15 plies; `--max-ply 15` sets the same bound. That matches the bound only: the paper's evaluation numbers also depend on the samples, conditions and decoding used there, so this sample does not reproduce them by itself. With 13, a position whose only mate takes 15 plies is reported as not mating.
-- **Decoding.** The defaults are the paper's decoding: `--rounds 24`, `--temperature 1.0`, `--top-p 0.95` (1.0 turns it off) and redo-check (a round that broke a hard rule is drawn again; `--no-redo-check` turns it off). `--plain` is short for `--top-p 1.0 --no-redo-check`. `--defenders` (`0`–`5` or `6+`) conditions on the defender's pieces on the board, king not counted.
+- **Search bound.** The sample judges up to 13 plies by default (`--max-ply 13`), for speed. The paper's evaluation numbers come from another judge (README, "Status") on its own samples; this sample does not reproduce them. With 13, a position whose only mate takes 15 plies is reported as not mating.
+- **Decoding.** The defaults are the paper's decoding at temperature 1.0: `--rounds 24`, `--temperature 1.0`, `--top-p 0.95` (1.0 turns it off) and redo-check (a round that broke a hard rule is drawn again; `--no-redo-check` turns it off). `--plain` is short for `--top-p 1.0 --no-redo-check`. `--defenders` (`0`–`5` or `6+`) conditions on the defender's pieces on the board, king not counted.
 
 ## 6. Common tasks
 

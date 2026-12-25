@@ -59,7 +59,7 @@ mate certificates of `--emit-certificates` are an experimental output, not
 part of the verdict.)  `--rule-b-bounded` clears a check refuted within
 `--rule-b-deep-cap` plies of the diagram (default 45) instead; it is faster,
 and not the rule.  The earlier releases here (solver 1.8.0, pipeline 0.17.0,
-the rules the paper's numbers and the dataset's v5 use) counted an alternative
+the rules of the dataset's v5) counted an alternative
 only when it mated within the plies left on the main line.
 
 ## Commands

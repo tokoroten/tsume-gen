@@ -1,5 +1,7 @@
-# training/restore_m17.py and training/restore_m18.py: rebuild the M17 and M18
-# trainers' input files from the Hugging Face datasets
-# tokoroten-jp/tsume-gen-m17-pretraining and tokoroten-jp/tsume-gen-m18-pretraining.
+# training/: rebuilding the data (pyarrow, numpy), pre-training and RL (torch, safetensors;
+# huggingface_hub downloads the weights the RL starts from).
 pyarrow>=15
 numpy>=1.26
+torch>=2.4
+safetensors>=0.4
+huggingface_hub>=0.24

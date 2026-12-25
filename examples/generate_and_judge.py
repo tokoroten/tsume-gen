@@ -4,7 +4,7 @@
 
     cargo build --release --manifest-path solver/Cargo.toml   # or: cd solver && cargo build --release
     pip install -r requirements.txt
-    python examples/generate_and_judge.py --model branch-rl-large --ply 3 --count 8
+    python examples/generate_and_judge.py --ply 3 --count 8
     python examples/generate_and_judge.py --model m18-rl-b2 --ply 9 --count 256
 
 Steps:
@@ -59,8 +59,8 @@ sys.path.insert(0, str(REPO_ROOT / "generator"))   # generator/generate_min.py
 
 import generate_min as gm  # noqa: E402
 
-#: The sample's default solver bound (for speed; the paper judged up to 15
-#: plies) and node budget.
+#: The sample's default solver bound (for speed; the paper used another
+#: judge) and node budget.
 GATE_MAX_PLY = 13
 GATE_BUDGET = 10_000_000
 #: Diagrams per batch (generate, judge, print).  Large enough that the
@@ -68,6 +68,8 @@ GATE_BUDGET = 10_000_000
 #: that a stop loses at most one batch.  It does not change the output of a
 #: run with ``--count`` up to it (one batch, as before batches existed).
 DEFAULT_BATCH_SIZE = 256
+#: Reasons that mean the budget ran out, besides ``*_budget_exhausted``.
+UNDECIDED = ("incomplete_response_graph", "minimum_length_not_proven")
 
 
 def batch_seed(seed: int, batch: int) -> int:
@@ -87,8 +89,11 @@ def default_solver() -> Path:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--model", default="branch-rl-large", choices=gm.MODELS + gm.M18_MODELS)
-    p.add_argument("--repo-id", default=gm.DEFAULT_REPO_ID)
+    p.add_argument("--model", default="m18-sft-large-k5-d2b-ema", choices=gm.MODELS + gm.M18_MODELS, metavar="NAME",
+                   help="a folder of the model repository (default %(default)s); the names are on the "
+                        "model card and in generator/generate_min.py")
+    p.add_argument("--repo-id", default=gm.DEFAULT_REPO_ID,
+                   help="another Hugging Face repository with the same folder names")
     p.add_argument("--revision", default="main", help="HF revision (branch, tag or commit)")
     p.add_argument("--weights-dir", default=None,
                    help="local dir with model.safetensors and config.json (no download)")
@@ -173,7 +178,7 @@ def judge(samples: list, args, solver: Path, first: int = 0) -> list:
         res["mainLine"] = rec.get("designatedMainLine")
         if reasons:
             res["verdict"] = "invalid" if rejection.get("stage") == "validate" else (
-                "unknown" if any(r.endswith("_budget_exhausted") for r in reasons)
+                "unknown" if any(r.endswith("_budget_exhausted") or r in UNDECIDED for r in reasons)
                 else "rejected")
         else:
             # rules A-C, F, G passed; rule D (reduce) not run yet, or skipped

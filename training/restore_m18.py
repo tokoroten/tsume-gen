@@ -1,3 +1,5 @@
+# Copyright (c) 2026 tokoroten
+# SPDX-License-Identifier: MIT
 """Rebuild the M18 trainer's input files from the published parquet.
 
 The M18 generators were pre-trained on ``sft-m18.jsonl`` (one JSON object per diagram,

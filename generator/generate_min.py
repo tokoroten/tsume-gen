@@ -7,10 +7,10 @@ inputs, the 24-round unmasking decode and the output as SFEN plus the first
 moves of the main line the model proposes.  It needs only torch,
 numpy, safetensors and (for downloading) huggingface_hub.
 
-    python generator/generate_min.py --model branch-rl-large --ply 5 --count 8 --seed 1
+    python generator/generate_min.py --ply 5 --count 8 --seed 1
     python generator/generate_min.py --model sft-small --ply 9 --defenders 6+ --plain
     python generator/generate_min.py --model m18-rl-b2 --ply 11 --count 8 --seed 1
-    python generator/generate_min.py --model m18-sft-large-k5-d2b-ema --ply 9 --cond FIN=3
+    python generator/generate_min.py --ply 9 --cond FIN=3
 
 Each output line is one JSON object:
 
@@ -82,14 +82,15 @@ import torch
 from torch import nn
 
 DEFAULT_REPO_ID = "tokoroten-jp/tsume-gen"
-#: The weight folders of the Hugging Face repository: the paper's models, then
-#: the comparison runs listed on the model card (seeds s0 / s1; ``-ema`` is the
-#: EMA of the weights).
+#: The weight folders of the Hugging Face repository: M17, the generation
+#: before the paper's, with the comparison runs listed on the model card
+#: (seeds s0 / s1; ``-ema`` is the EMA of the weights).
 MODELS = ("sft-small", "sft-medium", "sft-large", "branch-rl-large", "branch-rl-large-ema",
           "rl-indep-large-s0", "rl-indep-large-s0-ema", "rl-indep-large-s1",
           "rl-indep-large-s1-ema", "rl-branchonly-large-s0", "rl-branchonly-large-s0-ema",
           "rl-branchonly-large-s1", "rl-branchonly-large-s1-ema")
-#: The M18 folders: ``k<k>`` = k move slots, ``r<n>`` = n register slots.
+#: The M18 folders, the paper's models (its generator is ``m18-sft-large-k5-d2b-ema``):
+#: ``k<k>`` = k move slots, ``r<n>`` = n register slots.
 M18_MODELS = tuple(
     name + ema
     for name in (["m18-sft-small-%s-d2a" % a for a in ("k0", "k1", "k3", "k5", "k7", "r3", "r9",
@@ -176,6 +177,40 @@ def diagram_sfen(ids) -> str:
     hand = "".join(("" if n[p] == 1 else str(n[p])) + (p if n is counts else p.lower())
                    for n in (counts, left) for p in SFEN_HAND_ORDER if n[p] > 0)
     return "%s b %s 1" % ("/".join(ranks), hand or "-")
+
+
+def diagram_tokens(sfen: str) -> list:
+    """An SFEN (attacker = black) -> the 88 diagram ids, the inverse of
+    :func:`diagram_sfen`.  The defender's hand is not read.  A diagram with the
+    king on files 6-9 is turned left-right, as in the training data."""
+    board, _, hand = sfen.split()[:3]
+    rows = []
+    for text in board.split("/"):
+        row, plus = [], ""
+        for c in text:
+            if c.isdigit():
+                row += [0] * int(c)
+            elif c == "+":
+                plus = "+"
+            else:
+                if plus + c not in BOARD_SYMBOLS:
+                    raise ValueError("%r: the model has no piece %r" % (sfen, plus + c))
+                row.append(BOARD_SYMBOLS.index(plus + c))
+                plus = ""
+        rows.append(row)
+    if len(rows) != 9 or any(len(row) != 9 for row in rows) or sum(rows, []).count(KING_ID) != 1:
+        raise ValueError("%r: not a 9 x 9 board with one defender king" % sfen)
+    if any(KING_ID in row[:4] for row in rows):
+        rows = [row[::-1] for row in rows]
+    counts, number = dict.fromkeys(HAND_PIECES, 0), ""
+    for c in hand.replace("-", ""):
+        if c.isdigit():
+            number += c
+            continue
+        if c in counts:
+            counts[c] = int(number or 1)
+        number = ""
+    return sum(rows, []) + [HAND_ID0 + counts[p] for p in HAND_PIECES]
 
 
 def decode_move(frm: int, to: int, promo: int):
@@ -278,6 +313,10 @@ def make_condition(model, ply: int, band: str = "sound", defenders=None, extra=N
     plies = model.config.cond_plies
     if ply not in plies:
         raise ValueError("ply %d: this model is conditioned on %s" % (ply, plies))
+    if band not in BANDS:
+        raise ValueError("band %r is not one of %s" % (band, tuple(BANDS)))
+    if extra.get("UFZ") == "yuuchi":
+        raise ValueError("condition UFZ: 'yuuchi' has an id, but no model was trained on it")
     names = [name for name, _ in known]
     condition = [plies.index(ply), BANDS[band]] + [len(v) for _, v in known]
     for name, value in extra.items():
@@ -488,10 +527,12 @@ UNUSED_KEYS = ("king_head.weight",)
 
 def fetch_weights(model: str, repo_id: str = DEFAULT_REPO_ID, revision: str = "main") -> Path:
     """Download (or reuse the cached) ``<model>/config.json`` and
-    ``<model>/model.safetensors`` anonymously; returns their directory."""
+    ``<model>/model.safetensors`` (for the two models with judge heads also
+    ``judge_heads.safetensors``) anonymously; returns their directory."""
     from huggingface_hub import hf_hub_download
     paths = [hf_hub_download(repo_id, "%s/%s" % (model, name), revision=revision, token=False)
-             for name in ("config.json", "model.safetensors")]
+             for name in ("config.json", "model.safetensors")
+             + ((JUDGE_HEADS_FILE,) if model in JUDGE_MODELS else ())]
     return Path(paths[0]).parent
 
 
@@ -512,18 +553,32 @@ def load_model(weights_dir, device="cpu"):
 
 #: The judge heads of the raw ``*-aux`` models: five yes/no guesses, then the
 #: mate length (the last class: 17 plies or longer).
+JUDGE_HEADS_FILE = "judge_heads.safetensors"
+JUDGE_MODELS = ("m18-sft-small-k3-aux-d2a", "m18n-sft-small-k3-aux-d2a")
 JUDGE_HEADS = ("mate", "yozume", "komaAmari", "inert", "reducible")
 JUDGE_LENGTHS = (1, 3, 5, 7, 9, 11, 13, 15, 17)
 
 
 @torch.no_grad()
-def judge_guess(model, weights_dir, tokens) -> list:
-    """The guesses of ``judge_heads.safetensors`` for full diagrams (``tokens
-    [B, 88]``, one defender king each): ``[{head: probability, "length":
-    {ply: probability}}]``.  Rough guesses, not verdicts: use the solver."""
+def judge_guess(model, weights_dir, diagrams) -> list:
+    """The guesses of ``judge_heads.safetensors`` for full diagrams (a list of
+    SFENs, or ``[B, 88]`` token ids with one defender king each, on files 1-5):
+    ``[{head: probability, "length": {ply: probability}}]``.  Rough guesses,
+    not verdicts: use the solver.  Only the weights in ``JUDGE_MODELS`` have them:
+
+        weights = fetch_weights("m18-sft-small-k3-aux-d2a")
+        model, _ = load_model(weights)
+        print(judge_guess(model, weights, ["4k4/9/4P4/9/9/9/9/9/9 b G 1"]))
+    """
     from safetensors.torch import load_file
-    heads = load_file(str(Path(weights_dir) / "judge_heads.safetensors"))
+    path = Path(weights_dir) / JUDGE_HEADS_FILE
+    if not path.is_file():
+        raise ValueError("%s has no %s: only %s have judge heads (not their -ema folders)"
+                         % (weights_dir, JUDGE_HEADS_FILE, " and ".join(JUDGE_MODELS)))
+    heads = load_file(str(path))
     device = next(model.parameters()).device
+    tokens = [diagram_tokens(d) if isinstance(d, str) else d for d in diagrams] \
+        if isinstance(diagrams, (list, tuple)) else diagrams
     tokens = torch.as_tensor(tokens, dtype=torch.long, device=device)[:, :DIAGRAM_SLOTS]
     batch, cfg = tokens.shape[0], model.config
     masked = torch.full((batch, cfg.total_slots - DIAGRAM_SLOTS), MASK_ID, device=device)
@@ -844,8 +899,11 @@ def parse_conditions(text: str) -> dict:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--model", default="branch-rl-large", choices=MODELS + M18_MODELS)
-    p.add_argument("--repo-id", default=DEFAULT_REPO_ID)
+    p.add_argument("--model", default="m18-sft-large-k5-d2b-ema", choices=MODELS + M18_MODELS, metavar="NAME",
+                   help="a folder of the model repository (default %(default)s); the names are on the "
+                        "model card and in MODELS and M18_MODELS in this file")
+    p.add_argument("--repo-id", default=DEFAULT_REPO_ID,
+                   help="another Hugging Face repository with the same folder names")
     p.add_argument("--revision", default="main", help="HF revision (branch, tag or commit)")
     p.add_argument("--weights-dir", default=None,
                    help="local dir with model.safetensors and config.json (no download)")

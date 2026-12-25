@@ -1,3 +1,5 @@
+# Copyright (c) 2026 tokoroten
+# SPDX-License-Identifier: MIT
 """Rebuild the M17 trainer's input files from the published parquet.
 
 The M17 generators (``sft-small``, ``sft-medium``, ``sft-large``) were pre-trained on
