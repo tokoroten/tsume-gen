@@ -2,13 +2,14 @@
 
 [`generate_min.py`](generate_min.py) is the generator's inference code in one
 file (PyTorch): the MaskGIT model, weight loading, the condition inputs, the
-unmasking decode and the output as SFEN plus the first three moves of the main
-line the model proposes.  It needs `torch`, `numpy`, `safetensors` and, for
+unmasking decode and the output as SFEN plus the first moves of the main line
+the model proposes.  It reads the paper's weights (M17) and the M18 weights.  It needs `torch`, `numpy`, `safetensors` and, for
 downloading weights, `huggingface_hub` ([`../requirements.txt`](../requirements.txt)).
 
 ```bash
 python generator/generate_min.py --help
 python generator/generate_min.py --model branch-rl-large --ply 5 --count 8 --seed 1
+python generator/generate_min.py --model m18-rl-b2 --ply 11 --count 8 --seed 1
 ```
 
 - The weights are not here; they are downloaded from

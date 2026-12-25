@@ -11,6 +11,16 @@ python examples/generate_and_judge.py --ply 3 --count 8 --seed 1
 python examples/generate_and_judge.py --sfen "5k1+s1/4g1P2/8S/5S3/B8/9/9/9/9 b GS 1" --max-ply 15
 ```
 
+Two short samples show the M18 weights from Python; they only generate and need no solver:
+
+- [`quickstart_m18.py`](quickstart_m18.py): download, set the conditions, generate, draw the boards as text.
+- [`conditions_m18.py`](conditions_m18.py): change the mate length, the other conditions and the weights.
+
+```bash
+python examples/quickstart_m18.py
+python examples/conditions_m18.py --local DIR     # DIR: a downloaded copy of tokoroten-jp/tsume-gen
+```
+
 - Setup (Rust, Python, PyTorch CPU or GPU): the repository's [README](../README.md#setup).
 - Options, verdicts and reasons: the README, "Generation sample".
 - To call the solver stages from your own code, reuse `imported_record`,

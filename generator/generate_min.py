@@ -4,31 +4,41 @@
 
 One self-contained file: the model definition, weight loading, the condition
 inputs, the 24-round unmasking decode and the output as SFEN plus the first
-three moves of the main line the model proposes.  It needs only torch,
+moves of the main line the model proposes.  It needs only torch,
 numpy, safetensors and (for downloading) huggingface_hub.
 
     python generator/generate_min.py --model branch-rl-large --ply 5 --count 8 --seed 1
     python generator/generate_min.py --model sft-small --ply 9 --defenders 6+ --plain
+    python generator/generate_min.py --model m18-rl-b2 --ply 11 --count 8 --seed 1
+    python generator/generate_min.py --model m18-sft-large-k5-d2b-ema --ply 9 --cond FIN=3
 
 Each output line is one JSON object:
 
-    {"index": 1, "sfen": "<board> b <attacker hand> 1", "line": ["G*5b", ...]}
+    {"index": 1, "sfen": "<board> b <hands> 1", "line": ["G*5b", ...]}
 
-``sfen`` holds the board and the attacker's hand only; the defender holds
-every remaining piece (strict tsume convention), which the solver fills in.
-``line`` is the model's guess at the first three moves of the solution, or
-``null`` when the three move slots do not decode.  Nothing here checks that
+``sfen`` is the complete position.  The model draws the board and the
+attacker's hand; every remaining piece is written into the defender's hand
+(lower case, the tsume convention), as in the published datasets, so any solver
+can read it.
+``line`` is the model's guess at the first moves of the solution (three for
+M17; k for an M18 ``k<k>`` model), or ``null`` when the move slots do not
+decode or the model has none (``k0`` and the register models ``r<n>``).  Nothing here checks that
 a diagram is a mate: judge the output with the Rust solver (see
 ``examples/generate_and_judge.py``).
 
-Token layout of a diagram (97 slots):
+Two generations are supported.  M17 (``sft-*``, ``branch-rl-*``, ``rl-*``)
+takes 1-11 plies and 16 extra conditions.  M18 (``m18*``) takes 1-15 plies and
+20: a request for band ``sound`` also sets YK=none and DK=none, as in training
+and evaluation, unless ``--cond`` says otherwise.
+
+Token layout of a diagram (97 slots with three moves; 88 + 3k with k):
 
 * 0-80: board squares, ``rank * 9 + column`` with rank 0 = USI rank ``a`` and
   column 0 = USI file 9.  Ids 0 empty, 1-7 attacker ``P L N S G B R``, 8-13
   attacker ``+P +L +N +S +B +R``, 14-21 defender ``p l n s g b r k``, 22-27
   defender ``+p +l +n +s +b +r``.  The attacker has no king.
 * 81-87: the attacker's hand counts of ``P L N S G B R``, id ``28 + count``.
-* 88-96: three moves of three slots each, FROM / TO / PROMO.  FROM is
+* 88 on: k moves of three slots each (M17: k = 3, slots 88-96), FROM / TO / PROMO.  FROM is
   ``48 + square`` for a board move or ``129 + piece`` for a drop (piece in
   ``P L N S G B R`` order), TO is ``136 + square``, PROMO is 217 (no) or 218
   (yes), and 219 in all three slots means "no such move".
@@ -79,13 +89,20 @@ MODELS = ("sft-small", "sft-medium", "sft-large", "branch-rl-large", "branch-rl-
           "rl-indep-large-s0", "rl-indep-large-s0-ema", "rl-indep-large-s1",
           "rl-indep-large-s1-ema", "rl-branchonly-large-s0", "rl-branchonly-large-s0-ema",
           "rl-branchonly-large-s1", "rl-branchonly-large-s1-ema")
+#: The M18 folders: ``k<k>`` = k move slots, ``r<n>`` = n register slots.
+M18_MODELS = tuple(
+    name + ema
+    for name in (["m18-sft-small-%s-d2a" % a for a in ("k0", "k1", "k3", "k5", "k7", "r3", "r9",
+                                                       "r15", "r21", "r27", "k3-aux")]
+                 + ["m18n-sft-small-k3-aux-d2a"]
+                 + ["m18-sft-medium-k%d-d2a" % k for k in (0, 1, 3, 5, 7)]
+                 + ["m18-sft-large-k%d-%s" % (k, b) for k in (3, 5) for b in ("d2a", "d2b")])
+    for ema in ("", "-ema")) + tuple("m18-rl-%s%d" % (a, n) for a in "ab" for n in (1, 2, 3))
 
 # ---------------------------------------------------------------- tokens
 
 BOARD_SLOTS = 81
 DIAGRAM_SLOTS = 88            # board + attacker hand
-LINE_MOVES = 3
-TOTAL_SLOTS = DIAGRAM_SLOTS + 3 * LINE_MOVES
 N_BOARD_IDS = 28              # empty + 27 piece ids
 HAND_ID0 = 28                 # hand count n has id 28 + n (n <= 18)
 N_DIAGRAM_IDS = 47
@@ -105,17 +122,20 @@ BOARD_SYMBOLS = ((None, "P", "L", "N", "S", "G", "B", "R",
                   "+p", "+l", "+n", "+s", "+b", "+r"))
 HAND_PIECES = ("P", "L", "N", "S", "G", "B", "R")
 SFEN_HAND_ORDER = ("R", "B", "G", "S", "N", "L", "P")
+PIECE_TOTALS = {"R": 2, "B": 2, "G": 4, "S": 4, "N": 4, "L": 4, "P": 18}
 
 
-def slot_allowed() -> torch.Tensor:
-    """``[97, 220]`` bool: the ids each slot may hold (the model's head is
+def slot_allowed(moves: int = 3) -> torch.Tensor:
+    """``[88 + 3 * moves, 220]`` bool (47 ids with no move slots):
+    the ids each slot may hold (the model's head is
     masked to these): board ids on the board, hand counts on the hand slots,
     each move slot its own range plus "no such move"."""
-    allowed = torch.zeros(TOTAL_SLOTS, VOCAB, dtype=torch.bool)
+    allowed = torch.zeros(DIAGRAM_SLOTS + 3 * moves, VOCAB if moves else N_DIAGRAM_IDS,
+                          dtype=torch.bool)
     allowed[:BOARD_SLOTS, :N_BOARD_IDS] = True
     allowed[BOARD_SLOTS:DIAGRAM_SLOTS, HAND_ID0:N_DIAGRAM_IDS] = True
     ranges = ((FROM_BASE, TO_BASE), (TO_BASE, PROMO_NO), (PROMO_NO, NONE_ID))
-    for i in range(3 * LINE_MOVES):
+    for i in range(3 * moves):
         lo, hi = ranges[i % 3]
         allowed[DIAGRAM_SLOTS + i, lo:hi] = True
         allowed[DIAGRAM_SLOTS + i, NONE_ID] = True
@@ -128,8 +148,11 @@ def square_name(slot: int) -> str:
 
 
 def diagram_sfen(ids) -> str:
-    """The 88 diagram ids -> ``"<board> b <attacker hand> 1"``."""
-    ranks = []
+    """The 88 diagram ids -> ``"<board> b <hands> 1"``.  The defender's hand is
+    every piece that is neither on the board nor in the attacker's hand.  (A
+    diagram that uses more of a piece than a set holds is illegal and stays so:
+    that piece is simply absent from the defender's hand.)"""
+    ranks, left = [], dict(PIECE_TOTALS)
     for rank in range(9):
         out, empty = [], 0
         for column in range(9):
@@ -141,12 +164,17 @@ def diagram_sfen(ids) -> str:
                 out.append(str(empty))
                 empty = 0
             out.append(symbol)
+            if symbol[-1] in "Kk":
+                continue
+            left[symbol[-1].upper()] -= 1
         if empty:
             out.append(str(empty))
         ranks.append("".join(out))
     counts = dict(zip(HAND_PIECES, (i - HAND_ID0 for i in ids[BOARD_SLOTS:DIAGRAM_SLOTS])))
-    hand = "".join(("" if counts[p] == 1 else str(counts[p])) + p
-                   for p in SFEN_HAND_ORDER if counts[p] > 0)
+    for p in SFEN_HAND_ORDER:
+        left[p] -= counts[p]
+    hand = "".join(("" if n[p] == 1 else str(n[p])) + (p if n is counts else p.lower())
+                   for n in (counts, left) for p in SFEN_HAND_ORDER if n[p] > 0)
     return "%s b %s 1" % ("/".join(ranks), hand or "-")
 
 
@@ -166,7 +194,7 @@ def decode_move(frm: int, to: int, promo: int):
 
 
 def decode_line(ids):
-    """The 9 move ids -> the USI moves before the first "no such move", or
+    """The move ids -> the USI moves before the first "no such move", or
     ``None`` if they do not decode (a real move after a missing one, or a
     partly missing move)."""
     out, ended = [], False
@@ -214,25 +242,46 @@ EXTRA_CONDITIONS = (
     ("H", ("0", "1", "2", "3+")),
     ("M", ("model", "mine", "distill-yane", "distill-other", "extend")),
 )
+#: M18's list: M gets ``repair``; YK alternative solution (rule B) or not; DK
+#: the defect (C pieces left in hand, G an uninvolved piece, D not minimal);
+#: UFZ the pawn-drop-mate route (``yuuchi`` was never trained); FIN the pieces
+#: on the board after the main line, king included (3 = seiryo-zume).
+EXTRA_CONDITIONS_M18 = EXTRA_CONDITIONS[:-1] + (
+    ("M", ("model", "mine", "distill-yane", "distill-other", "extend", "repair")),
+    ("YK", ("none", "yes")),
+    ("DK", ("none", "komaAmari", "inert", "komaAmari+inert", "nonMinimal")),
+    ("UFZ", ("none", "dakai", "kaihi", "yuuchi")),
+    ("FIN", ("3", "4", "5+")),
+)
+
+
+def condition_list(config) -> tuple:
+    """The condition list (names and values) a model was trained with."""
+    for known in (EXTRA_CONDITIONS, EXTRA_CONDITIONS_M18):
+        if config.extra_conds == tuple((n, len(v)) for n, v in known):
+            return known
+    raise ValueError("unexpected extra conditions %s" % (config.extra_conds,))
 
 
 def make_condition(model, ply: int, band: str = "sound", defenders=None, extra=None) -> list:
-    """The condition passed to :func:`generate`: the ``[2 + 16]`` condition
+    """The condition passed to :func:`generate`: the ``[2 + 16]`` (M18: ``[2 + 20]``) condition
     ids of the target ply, the band, then the extra conditions (``defenders``:
     the defender's board pieces other than the king, ``0``-``5`` or ``6+``;
-    ``extra``: ``{name: value name}``; the rest unspecified)."""
+    ``extra``: ``{name: value name}``; the rest unspecified).  An M18 model
+    asked for ``sound`` also gets YK=none and DK=none unless ``extra`` sets them."""
+    known = condition_list(model.config)
     extra = dict(extra or {})
+    if known is EXTRA_CONDITIONS_M18 and band == "sound":
+        extra = {"YK": "none", "DK": "none", **extra}
     if defenders is not None:
         extra["T13"] = str(defenders)
     plies = model.config.cond_plies
     if ply not in plies:
         raise ValueError("ply %d: this model is conditioned on %s" % (ply, plies))
-    names = [name for name, _ in model.config.extra_conds]
-    if names != [name for name, _ in EXTRA_CONDITIONS]:
-        raise ValueError("unexpected condition list %s" % names)
-    condition = [plies.index(ply), BANDS[band]] + [len(v) for _, v in EXTRA_CONDITIONS]
+    names = [name for name, _ in known]
+    condition = [plies.index(ply), BANDS[band]] + [len(v) for _, v in known]
     for name, value in extra.items():
-        values = dict(EXTRA_CONDITIONS).get(name)
+        values = dict(known).get(name)
         if values is None:
             raise ValueError("unknown condition %r" % name)
         if str(value) not in values:
@@ -274,20 +323,28 @@ class ModelConfig:
         cfg = cls(**data)
         cfg.cond_plies = tuple(int(p) for p in cfg.cond_plies)
         cfg.extra_conds = tuple((str(n), int(k)) for n, k in cfg.extra_conds)
-        expected = dict(vocab_size=N_DIAGRAM_IDS, seq_len=DIAGRAM_SLOTS, line_prefix=LINE_MOVES,
+        expected = dict(vocab_size=N_DIAGRAM_IDS, seq_len=DIAGRAM_SLOTS,
                         conditions=True, rel_attn_bias=True, rel_bias_mirror=False,
                         adaln="none", count_feat=False, mlp="swiglu", domain_mask=True)
         for key, want in expected.items():
             if getattr(cfg, key) != want:
                 raise ValueError("this file supports %s=%r only, got %r"
                                  % (key, want, getattr(cfg, key)))
-        if cfg.extra_conds != tuple((n, len(v)) for n, v in EXTRA_CONDITIONS):
-            raise ValueError("unexpected extra conditions %s" % (cfg.extra_conds,))
+        condition_list(cfg)
         return cfg
 
+    @property
+    def total_slots(self) -> int:
+        return DIAGRAM_SLOTS + 3 * self.line_prefix
 
-def attention_bias_index() -> torch.Tensor:
-    """``[97, 97]`` ids into each layer's learned attention-bias table, per
+    @property
+    def out_vocab(self) -> int:
+        """220 ids with move slots, the 47 diagram ids without."""
+        return VOCAB if self.line_prefix else N_DIAGRAM_IDS
+
+
+def attention_bias_index(moves: int = 3) -> torch.Tensor:
+    """``[T, T]`` (T = 88 + 3 * moves) ids into each layer's learned attention-bias table, per
     (query, key) slot pair: board-board pairs by their displacement
     (``(drank + 8) * 17 + (dcolumn + 8)``), then one id each for board->hand,
     hand->board, hand->hand, board->move, move->board, hand->move and
@@ -297,7 +354,7 @@ def attention_bias_index() -> torch.Tensor:
     dr = rank.unsqueeze(0) - rank.unsqueeze(1)
     dc = column.unsqueeze(0) - column.unsqueeze(1) + 8
     b = 17 * 17
-    d, t = DIAGRAM_SLOTS, TOTAL_SLOTS
+    d, t = DIAGRAM_SLOTS, DIAGRAM_SLOTS + 3 * moves
     index = torch.empty(t, t, dtype=torch.long)
     index[:81, :81] = (dr + 8) * 17 + dc
     index[:81, 81:d] = b
@@ -362,7 +419,7 @@ class Block(nn.Module):
 
 
 class TsumeGen(nn.Module):
-    """Masked-token transformer over the 97 slots.
+    """Masked-token transformer over the 88 + 3k slots.
 
     The input of each slot is the sum of: its token embedding, its position
     embedding, its offset from the defender king (board slots; one shared id
@@ -376,34 +433,42 @@ class TsumeGen(nn.Module):
         super().__init__()
         self.config = cfg
         d = cfg.d_model
-        self.token_embedding = nn.Embedding(VOCAB, d)
-        self.position_embedding = nn.Embedding(TOTAL_SLOTS, d)
-        self.rel_embedding = nn.Embedding(17 * 17 + 2, d)
+        moves, total, vocab = cfg.line_prefix, cfg.total_slots, cfg.out_vocab
+        self.register_slots = False    # load_model: an M18 ``r<n>`` model
+        self.token_embedding = nn.Embedding(vocab if moves else vocab + 1, d)
+        self.position_embedding = nn.Embedding(total, d)
+        self.rel_embedding = nn.Embedding(17 * 17 + (2 if moves else 1), d)
         self.edge_embedding = nn.Embedding(9, d)
         self.ply_embedding = nn.Embedding(len(cfg.cond_plies) + 1, d)
         self.band_embedding = nn.Embedding(len(BANDS), d)
         self.extra_embeddings = nn.ModuleList(nn.Embedding(n + 1, d) for _, n in cfg.extra_conds)
-        bias_size = 17 * 17 + 3 + 4 + (TOTAL_SLOTS - DIAGRAM_SLOTS) ** 2
+        bias_size = 17 * 17 + 3 + (4 + (total - DIAGRAM_SLOTS) ** 2 if moves else 0)
         self.blocks = nn.ModuleList(Block(cfg, bias_size) for _ in range(cfg.n_layers))
         self.norm = nn.LayerNorm(d)
-        self.head = nn.Linear(d, VOCAB, bias=False)
-        self.register_buffer("bias_index", attention_bias_index(), persistent=False)
-        self.register_buffer("allowed", slot_allowed(), persistent=False)
+        self.head = nn.Linear(d, vocab, bias=False)
+        self.register_buffer("bias_index", attention_bias_index(moves), persistent=False)
+        self.register_buffer("allowed", slot_allowed(moves), persistent=False)
 
     def king_channels(self, king):
-        """``[B]`` king squares -> ``[B, 97, D]`` king-relative embeddings."""
+        """``[B]`` king squares -> ``[B, T, D]`` king-relative embeddings."""
         kr, kc = king // 9, king % 9
         squares = torch.arange(BOARD_SLOTS, device=king.device)
         rel = (squares // 9 - kr.unsqueeze(1) + 8) * 17 + (squares % 9 - kc.unsqueeze(1) + 8)
         rest = torch.tensor([self.REL_HAND] * (DIAGRAM_SLOTS - BOARD_SLOTS)
-                            + [self.REL_LINE] * (TOTAL_SLOTS - DIAGRAM_SLOTS), device=king.device)
+                            + [self.REL_LINE] * (3 * self.config.line_prefix),
+                            device=king.device)
         rel = torch.cat([rel, rest.unsqueeze(0).expand(king.shape[0], -1)], dim=1)
         edge = torch.stack([kr, 8 - kr, kc, 8 - kc], dim=1)
         return self.rel_embedding(rel) + self.edge_embedding(edge).sum(dim=1, keepdim=True)
 
     def forward(self, tokens, king, cond):
-        """``tokens [B, 97]`` (MASK where unknown), ``king [B]``, ``cond
-        [B, 18]`` -> logits ``[B, 97, 220]`` (ids a slot may not hold: -inf)."""
+        """``tokens [B, T]`` (MASK where unknown), ``king [B]``, ``cond
+        [B, 2 + K]`` -> logits ``[B, T, V]`` (ids a slot may not hold: -inf)."""
+        logits = self.head(self.hidden(tokens, king, cond))
+        return logits.masked_fill(~self.allowed[:tokens.shape[1]], float("-inf"))
+
+    def hidden(self, tokens, king, cond):
+        """The final normalised hidden states ``[B, T, D]``."""
         positions = torch.arange(tokens.shape[1], device=tokens.device)
         x = self.token_embedding(tokens) + self.position_embedding(positions)
         x = x + self.king_channels(king)
@@ -413,8 +478,7 @@ class TsumeGen(nn.Module):
         x = x + added.unsqueeze(1)
         for block in self.blocks:
             x = block(x, self.bias_index)
-        logits = self.head(self.norm(x))
-        return logits.masked_fill(~self.allowed[:tokens.shape[1]], float("-inf"))
+        return self.norm(x)
 
 
 #: Weight-file tensors this file does not use: the head that predicts the
@@ -442,7 +506,37 @@ def load_model(weights_dir, device="cpu"):
     for key in UNUSED_KEYS:
         state.pop(key, None)
     model.load_state_dict(state, strict=True)
+    model.register_slots = bool(meta.get("lineRegisters"))
     return model.to(device).eval(), meta
+
+
+#: The judge heads of the raw ``*-aux`` models: five yes/no guesses, then the
+#: mate length (the last class: 17 plies or longer).
+JUDGE_HEADS = ("mate", "yozume", "komaAmari", "inert", "reducible")
+JUDGE_LENGTHS = (1, 3, 5, 7, 9, 11, 13, 15, 17)
+
+
+@torch.no_grad()
+def judge_guess(model, weights_dir, tokens) -> list:
+    """The guesses of ``judge_heads.safetensors`` for full diagrams (``tokens
+    [B, 88]``, one defender king each): ``[{head: probability, "length":
+    {ply: probability}}]``.  Rough guesses, not verdicts: use the solver."""
+    from safetensors.torch import load_file
+    heads = load_file(str(Path(weights_dir) / "judge_heads.safetensors"))
+    device = next(model.parameters()).device
+    tokens = torch.as_tensor(tokens, dtype=torch.long, device=device)[:, :DIAGRAM_SLOTS]
+    batch, cfg = tokens.shape[0], model.config
+    masked = torch.full((batch, cfg.total_slots - DIAGRAM_SLOTS), MASK_ID, device=device)
+    none = [len(cfg.cond_plies), BANDS["none"]] + [n for _, n in cfg.extra_conds]
+    hidden = model.hidden(torch.cat([tokens, masked], dim=1),
+                          (tokens[:, :BOARD_SLOTS] == KING_ID).float().argmax(dim=1),
+                          torch.tensor([none] * batch, device=device))
+    out = nn.functional.linear(hidden[:, :DIAGRAM_SLOTS].float().mean(dim=1),
+                               heads["proj.weight"].to(device), heads["proj.bias"].to(device))
+    yes = torch.sigmoid(out[:, :len(JUDGE_HEADS)]).tolist()
+    length = torch.softmax(out[:, len(JUDGE_HEADS):], dim=-1).tolist()
+    return [dict(zip(JUDGE_HEADS, y), length=dict(zip(JUDGE_LENGTHS, n)))
+            for y, n in zip(yes, length)]
 
 
 # ---------------------------------------------------------------- legality (redo-check)
@@ -571,11 +665,11 @@ def banned_ids(tokens, immobile):
     return board, hand
 
 
-def slot_ban(ban, slot):
-    """``[B, 220]`` banned ids of each row's ``slot`` (move slots: none)."""
+def slot_ban(ban, slot, vocab: int = VOCAB):
+    """``[B, vocab]`` banned ids of each row's ``slot`` (move slots: none)."""
     board, hand = ban
     rows = torch.arange(slot.shape[0], device=slot.device)
-    out = torch.zeros(slot.shape[0], VOCAB, dtype=torch.bool, device=slot.device)
+    out = torch.zeros(slot.shape[0], vocab, dtype=torch.bool, device=slot.device)
     out[:, :N_BOARD_IDS] = board[rows, slot.clamp(0, 80)] & (slot < 81).unsqueeze(1)
     on_hand = (slot >= 81) & (slot < DIAGRAM_SLOTS)
     out[:, N_BOARD_IDS:N_DIAGRAM_IDS] = hand[rows, (slot - 81).clamp(0, 6)] & on_hand.unsqueeze(1)
@@ -583,13 +677,13 @@ def slot_ban(ban, slot):
 
 
 def draw(dist, generator, keep=None):
-    """One id per row of ``dist [n, 220]``.  ``keep [n]``: a row with no
+    """One id per row of ``dist [n, V]``.  ``keep [n]``: a row with no
     probability mass left keeps that id."""
     if keep is not None:
         empty = dist.sum(dim=-1) <= 0
         if bool(empty.any()):
             dist = torch.where(empty.unsqueeze(-1), nn.functional.one_hot(
-                keep.reshape(-1), dist.shape[-1]).to(dist.dtype), dist)
+                keep.reshape(-1).clamp(max=dist.shape[-1] - 1), dist.shape[-1]).to(dist.dtype), dist)
     dist = torch.where(dist > 0, dist.clamp_min(1e-20), dist)
     return torch.multinomial(dist, 1, generator=generator).reshape(-1)
 
@@ -609,7 +703,7 @@ def fill_one_by_one(tokens, chosen, order, drawn, probs, generator, immobile):
         if not bool(take.any()):
             continue
         tok = drawn[rows, slot]
-        ban = slot_ban(banned_ids(cur, immobile), slot)
+        ban = slot_ban(banned_ids(cur, immobile), slot, probs.shape[-1])
         bad = take & ban[rows, tok]
         if bool(bad.any()):
             idx = bad.nonzero(as_tuple=True)[0]
@@ -696,7 +790,10 @@ def generate(model, condition, count: int, seed: int, device="cpu", rounds: int 
                                                   generator=king_gen)].to(device)
     cond = torch.tensor([list(condition)] * count, device=device)
     rows = torch.arange(count, device=device)
-    tokens = torch.full((count, TOTAL_SLOTS), MASK_ID, dtype=torch.long, device=device)
+    total, vocab, moves = model.config.total_slots, model.config.out_vocab, model.config.line_prefix
+    # register slots are never filled; they stay MASK in every round
+    fillable = torch.arange(total, device=device) < (DIAGRAM_SLOTS if model.register_slots else total)
+    tokens = torch.full((count, total), MASK_ID, dtype=torch.long, device=device)
     tokens[rows, king] = KING_ID
     frozen = tokens != MASK_ID
     if rounds < 1 or temperature <= 0 or not 0 < top_p <= 1:
@@ -711,16 +808,16 @@ def generate(model, condition, count: int, seed: int, device="cpu", rounds: int 
         probs = torch.softmax(logits, dim=-1)
         if top_p < 1.0:
             probs = top_p_filter(probs, top_p)
-        open_slots = (tokens == MASK_ID) & ~frozen
+        open_slots = (tokens == MASK_ID) & ~frozen & fillable
         n_fill = max(1, open_slots.sum(dim=1).min().item() // max(1, rounds - round_))
-        flat = probs.reshape(-1, VOCAB)
+        flat = probs.reshape(-1, vocab)
         flat = torch.where(flat > 0, flat.clamp_min(1e-20), flat)
         score = torch.rand(open_slots.shape, generator=gen, device=gen.device).to(device)
         _, order = torch.where(open_slots, score, torch.full_like(score, -1.0)).topk(n_fill, dim=1)
         pick = rows.unsqueeze(1).expand_as(order)
         chosen = torch.zeros_like(open_slots)
         chosen[pick, order] = open_slots[pick, order]
-        drawn = torch.multinomial(flat, 1, generator=gen).reshape(count, TOTAL_SLOTS)
+        drawn = torch.multinomial(flat, 1, generator=gen).reshape(count, total)
         if redo_check:
             tokens = redo_check_round(tokens, chosen, order, drawn, probs, side, immobile)
         else:
@@ -728,7 +825,8 @@ def generate(model, condition, count: int, seed: int, device="cpu", rounds: int 
     out = []
     for row in tokens.cpu().tolist():
         out.append({"sfen": diagram_sfen(row[:DIAGRAM_SLOTS]),
-                    "line": decode_line(row[DIAGRAM_SLOTS:])})
+                    "line": decode_line(row[DIAGRAM_SLOTS:]) if moves and not model.register_slots
+                    else None})
     return out
 
 
@@ -746,18 +844,19 @@ def parse_conditions(text: str) -> dict:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--model", default="branch-rl-large", choices=MODELS)
+    p.add_argument("--model", default="branch-rl-large", choices=MODELS + M18_MODELS)
     p.add_argument("--repo-id", default=DEFAULT_REPO_ID)
     p.add_argument("--revision", default="main", help="HF revision (branch, tag or commit)")
     p.add_argument("--weights-dir", default=None,
                    help="local dir with model.safetensors and config.json (no download)")
-    p.add_argument("--ply", type=int, default=3, help="target mate length: 1, 3, 5, 7, 9 or 11")
+    p.add_argument("--ply", type=int, default=3, help="target mate length: odd, 1-11 (M17) or 1-15 (M18)")
     p.add_argument("--band", default="sound", choices=tuple(BANDS),
                    help="verdict class asked for (default sound)")
     p.add_argument("--defenders", default=None, choices=dict(EXTRA_CONDITIONS)["T13"],
                    help="defender pieces on the board, king not counted (default unspecified)")
     p.add_argument("--cond", default="",
-                   help="further conditions, e.g. 'T1=sac,H=1' (names in EXTRA_CONDITIONS)")
+                   help="further conditions, e.g. 'T1=sac,H=1' "
+                   "(names in EXTRA_CONDITIONS; M18: EXTRA_CONDITIONS_M18)")
     p.add_argument("--count", type=int, default=8)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--device", default="cpu", help="cpu, cuda, cuda:N or mps")
@@ -802,7 +901,8 @@ def main(argv=None) -> int:
     except ValueError as error:
         raise SystemExit(str(error))
     try:
-        results = generate(model, condition, args.count, args.seed, args.device, **decoding_kwargs(args))
+        results = generate(model, condition, args.count, args.seed, args.device,
+                           **decoding_kwargs(args))
     except ValueError as error:
         raise SystemExit(str(error))
     for n, res in enumerate(results, 1):

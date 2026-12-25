@@ -15,9 +15,10 @@ Section 1 explains the parts, sections 2–5 get everything running with a check
 Each folder has a short README.md.
 
 - `solver/`: a Rust command-line program, `tsume-solver`. It searches for forced mates exactly and judges a position against the usual rules of tsume shogi (Japanese chess mate problems).
-- `generator/generate_min.py`: one PyTorch file that runs the trained generator, a MaskGIT model. It fills in a board, the attacker's pieces in hand and the first three moves of the solution. There is no training code.
+- `generator/generate_min.py`: one PyTorch file that runs the trained generator, a MaskGIT model. It fills in a board, the attacker's pieces in hand and the first moves of the solution (three for the paper's M17 models). It reads the M17 and the M18 weights. There is no training code.
 - `training/restore_m17.py`: rebuilds the pre-training data files from the Hugging Face dataset `tokoroten-jp/tsume-gen-m17-pretraining` (packages in `training/requirements.txt`; run with `--check` to compare SHA-256). Only needed to study or reuse the training data.
 - `examples/generate_and_judge.py`: the end-to-end script. It downloads weights, generates positions and judges each one with the solver.
+- `examples/quickstart_m18.py`, `examples/conditions_m18.py`: short samples of the M18 weights (generation only).
 - The weights are not in this repository. They are downloaded at run time from the public Hugging Face repository `tokoroten-jp/tsume-gen`. The models are:
   - `branch-rl-large`: the default, the main weights of the paper.
   - `branch-rl-large-ema`
@@ -25,6 +26,7 @@ Each folder has a short README.md.
   - `sft-medium`
   - `sft-small`: the smallest and fastest.
   - The comparison runs on the model card: `rl-indep-large-s0`, `rl-indep-large-s1`, `rl-branchonly-large-s0`, `rl-branchonly-large-s1`, each also with `-ema`.
+  - M18, the generation after the paper (up to 15 plies): start with `m18-rl-b2`, or `m18-sft-small-k3-d2a-ema` on a CPU. All names are in `M18_MODELS` in `generator/generate_min.py`; the README section "M18 weights" explains them.
   - Weights elsewhere: `--repo-id` (another Hugging Face repository) or `--weights-dir DIR` (local `config.json` and `model.safetensors`).
 
 No account, token, GPU or database is needed. The first setup downloads from rustup, crates.io and PyPI (and download.pytorch.org if you pick the CPU build of PyTorch). After that, the only network access is the weight download from Hugging Face. Once the weights are cached, or with `--weights-dir`, it runs offline.
@@ -103,7 +105,7 @@ Expected: the version, then `True` if `--device cuda` will work (`False` with `+
 python examples/generate_and_judge.py --ply 3 --count 8 --seed 1
 ```
 
-- `--ply` is the target mate length: 1, 3, 5, 7, 9 or 11.
+- `--ply` is the target mate length: 1, 3, 5, 7, 9 or 11; with an M18 model also 13 or 15.
 - `--device` picks the hardware: `cpu` (the default), `cuda`, `cuda:N` or `mps`.
 - `--model` picks the weights; for a quick first try, use `--model sft-small`.
 - The first run downloads the weights. huggingface_hub caches them in `~/.cache/huggingface/hub` (Windows: `%USERPROFILE%\.cache\huggingface\hub`); set `HF_HOME` to move the cache.
@@ -173,7 +175,7 @@ python examples/generate_and_judge.py --sfen "5k1+s1/4g1P2/8S/5S3/B8/9/9/9/9 b G
 
 **Use the generator from Python.** Everything is in `generator/generate_min.py`; `examples/generate_and_judge.py` shows the calls:
 - `fetch_weights` downloads `<model>/config.json` and `<model>/model.safetensors`; `load_model(dir, device)` returns the model and the `config.json` metadata.
-- `make_condition(model, ply, band="sound", defenders=None, extra=None)` builds the condition (`band` is `sound`, `yozume`, `defect` or `none`; `defenders` is `0`-`5` or `6+`; `extra` maps further names in `EXTRA_CONDITIONS` to values).
+- `make_condition(model, ply, band="sound", defenders=None, extra=None)` builds the condition (`band` is `sound`, `yozume`, `defect` or `none`; `defenders` is `0`-`5` or `6+`; `extra` maps further names in `EXTRA_CONDITIONS`, for M18 `EXTRA_CONDITIONS_M18`, to values).
 - `generate(model, condition, count, seed, device, rounds=24, temperature=1.0, top_p=0.95, redo_check=True)` returns `{"sfen", "line"}` per diagram. The defaults are the paper's decoding: random unmasking order, the defender king on files 1–5.
 - `python generator/generate_min.py --help` runs it on its own (generation only, no judging). Besides the sample's options it takes `--band` (`sound`, `yozume`, `defect` or `none`) and `--cond NAME=VALUE,...` (names and values in `EXTRA_CONDITIONS`).
 - Add `generator/` to `sys.path`, as the sample does.

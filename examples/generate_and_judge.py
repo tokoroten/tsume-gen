@@ -5,6 +5,7 @@
     cargo build --release --manifest-path solver/Cargo.toml   # or: cd solver && cargo build --release
     pip install -r requirements.txt
     python examples/generate_and_judge.py --model branch-rl-large --ply 3 --count 8
+    python examples/generate_and_judge.py --model m18-rl-b2 --ply 9 --count 256
 
 Steps:
 
@@ -86,12 +87,12 @@ def default_solver() -> Path:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--model", default="branch-rl-large", choices=gm.MODELS)
+    p.add_argument("--model", default="branch-rl-large", choices=gm.MODELS + gm.M18_MODELS)
     p.add_argument("--repo-id", default=gm.DEFAULT_REPO_ID)
     p.add_argument("--revision", default="main", help="HF revision (branch, tag or commit)")
     p.add_argument("--weights-dir", default=None,
                    help="local dir with model.safetensors and config.json (no download)")
-    p.add_argument("--ply", type=int, default=3, help="target mate length (odd, 1-11)")
+    p.add_argument("--ply", type=int, default=3, help="target mate length (odd, 1-11; M18 models 1-15)")
     p.add_argument("--defenders", default=None, choices=dict(gm.EXTRA_CONDITIONS)["T13"],
                    help="defender pieces on the board, king not counted (default unspecified)")
     p.add_argument("--count", type=int, default=8)
@@ -104,7 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--solver", default=None,
                    help="tsume-solver binary (default: $TSUME_SOLVER_BIN or "
                         "solver/target/release/tsume-solver)")
-    p.add_argument("--max-ply", type=int, default=GATE_MAX_PLY, help="solver search bound")
+    p.add_argument("--max-ply", type=int, default=None,
+                   help="solver search bound (default %d, or --ply when that is longer)" % GATE_MAX_PLY)
     p.add_argument("--node-budget", type=int, default=GATE_BUDGET, help="solver node budget")
     p.add_argument("--threads", type=int, default=0, help="solver threads (0 = all cores)")
     p.add_argument("--skip-reduce", action="store_true",
@@ -249,6 +251,8 @@ def print_rows(results: list, args, first: int, out, origin=None) -> None:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    if args.max_ply is None:
+        args.max_ply = GATE_MAX_PLY if args.sfen else max(GATE_MAX_PLY, args.ply)
     gm.lf_stdout()   # LF line ends on every OS
     if args.batch_size < 1:
         raise SystemExit("--batch-size must be at least 1")

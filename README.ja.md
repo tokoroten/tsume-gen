@@ -4,7 +4,7 @@
 
 深層学習による詰将棋の生成器と、それを判定する厳密な詰将棋ソルバのコードです。論文「盤面と正解手順を同時に生成する詰将棋の自動作問：MaskGIT と厳密ソルバによる強化学習」（第 68 回プログラミング・シンポジウム）の §6「公開」にあたります。
 
-- 生成器は MaskGIT をもとにした双方向の Transformer で、盤面・攻方の持駒・正解手順の最初の 3 手を、マスクした状態から同時に埋めて詰将棋の図を作ります。
+- 生成器は MaskGIT をもとにした双方向の Transformer で、盤面・攻方の持駒・正解手順の最初の数手（論文のモデルは 3 手）を、マスクした状態から同時に埋めて詰将棋の図を作ります。
 - ソルバは Rust で書いた df-pn の詰将棋ソルバです。生成した図が、余詰・駒余り・関与しない駒がなく、正解手順を保ったまま外せる駒もない詰将棋（論文でいう極小完全作）かどうかを判定します。
 - 人間が創作した詰将棋作品は、学習にも生成にも使っていません。
 
@@ -15,6 +15,7 @@
 | データセット（v5（2026-11-26）で約 7,527 万図、うち約 2,850 万図に解の木、CC BY 4.0） | <https://huggingface.co/datasets/tokoroten-jp/generated-tsume-shogi> | 公開済み |
 | 本実験の学習データ（約 805 万件、CC BY 4.0） | <https://huggingface.co/datasets/tokoroten-jp/tsume-gen-m17-pretraining> | 公開済み |
 | 生成器の重み（小・中・大の事前学習と、大にソルバの判定を報酬とする強化学習 2,000 ステップ） | <https://huggingface.co/tokoroten-jp/tsume-gen> | 公開済み |
+| 論文の後の世代の重み M18（15 手詰まで）と、その学習データ | <https://huggingface.co/tokoroten-jp/tsume-gen>、<https://huggingface.co/datasets/tokoroten-jp/tsume-gen-m18-pretraining> | 公開済み |
 | ソルバ | このリポジトリの `solver/` | 公開済み |
 | 生成器を動かす Python のサンプル | このリポジトリの `examples/` | 公開済み |
 | 生成器の学習のコード（事前学習・強化学習） | このリポジトリ | 未公開（[現状](#現状)） |
@@ -27,8 +28,8 @@
 | 置き場 | 中身 |
 | --- | --- |
 | [`solver/`](solver/README.md) | Rust の詰将棋ソルバ（crate `tsume-solver`）。厳密な詰み探索、作品の規約、図を判定する JSON Lines の段 `validate`・`solve`・`reduce`。データセットの図を作ったサブコマンド（`distill`・`extend`・`mine`）もソルバの一部として入っています。 |
-| [`generator/`](generator/README.md) | `generate_min.py`: 生成器の推論のコード（PyTorch）を 1 つのファイルにしたもの。モデル、重みの読み込み、条件の入力、マスクを外していく復号、SFEN と主線の最初の 3 手の出力。単独でも動きます（`python generator/generate_min.py --help`）。学習のコードは入っていません。 |
-| [`examples/`](examples/README.md) | `generate_and_judge.py`: サンプル。Hugging Face から重みを取得し、図を生成し、ソルバで判定します。 |
+| [`generator/`](generator/README.md) | `generate_min.py`: 生成器の推論のコード（PyTorch）を 1 つのファイルにしたもの。モデル、重みの読み込み、条件の入力、マスクを外していく復号、SFEN と主線の最初の数手の出力。論文の重み（M17）と M18 の重みを読めます。単独でも動きます（`python generator/generate_min.py --help`）。学習のコードは入っていません。 |
+| [`examples/`](examples/README.md) | `generate_and_judge.py`: サンプル。Hugging Face から重みを取得し、図を生成し、ソルバで判定します。`quickstart_m18.py`・`conditions_m18.py`: M18 の重みの短い見本（ソルバは使いません）。 |
 | [`paper/`](paper/README.md) | 論文（PDF）と図。著作権は情報処理学会にあり、MIT ライセンスの対象外です。 |
 | [`requirements.txt`](requirements.txt) | `generator/` とサンプルが使う Python のパッケージ。 |
 | [`training/`](training/README.md) | `restore_m17.py`: tokoroten-jp/tsume-gen-m17-pretraining から、事前学習に読ませたファイルをバイト単位で同じに作り直します（パッケージは `training/requirements.txt`）。学習のコードそのものはまだ公開していません。 |
@@ -118,24 +119,40 @@ x86_64 では x86-64-v3（AVX2・BMI2）向けにビルドします（`solver/.c
 
 reasons のマスは USI のマス（筋 1〜9、段 `a`〜`i`）です。ソルバ自身のレコード（`reduce` の段の `reduction.removed`）では、マスは 0〜80 の番号です: `段 * 9 + 列`（段 0 = `a`、列 0 = 9 筋）。番号 `n` は筋 `9 - n % 9`、段 `"abcdefghi"[n // 9]` です（60 は `3g`、0 は `9a`、80 は `1i`）。
 
-**`line` と主線。** `line` は、モデルが図と一緒に出した最初の 3 手の見込みです。`mainLine` はソルバが決めた主線です。`sound` の図でも、よく違います。たとえば（GPU で `--ply 5 --seed 7 --json`）、モデルは `4a3a 3b3a 2e3c` と出しましたが、ソルバの主線は 3 手目に `G*1b` を打ち、`2e3c+` は 5 手目です:
+**`line` と主線。** `line` は、モデルが図と一緒に出した最初の数手の見込みです（M17 のモデルは 3 手。ほかは「[M18 の重み](#m18-の重み)」）。`mainLine` はソルバが決めた主線です。`sound` の図でも、よく違います。たとえば（CPU で `--ply 5 --count 64 --seed 7 --json` の 39 図目）、モデルは `G*4h 5h5i 3f5f` と出しましたが、3 手目は動かす駒がありません。ソルバの主線は `3i4i` で詰み、頼んだ 5 手ではなく 3 手詰です:
 
 ```
-{"sfen": "5Ggk1/5Sg2/8S/9/7N1/9/9/9/9 b - 1", "line": ["4a3a", "3b3a", "2e3c"], "verdict": "sound", "reasons": [], "matePly": 5, "mainLine": ["4a3a", "3b3a", "G*1b", "2a3b", "2e3c+"], "normalizedSfen": "5Ggk1/5Sg2/8S/9/7N1/9/9/9/9 b 2r2bg2s3n4l18p 1", "index": 19, "model": "branch-rl-large", "targetPly": 5, "seed": 7, "batchSize": 256}
+{"sfen": "9/9/9/3+R5/9/9/9/4k4/6G2 b Gr2b2g4s4n4l18p 1", "line": ["G*4h", "5h5i", "3f5f"], "verdict": "sound", "reasons": [], "matePly": 3, "mainLine": ["G*4h", "5h5i", "3i4i"], "normalizedSfen": "9/9/9/3+R5/9/9/9/4k4/6G2 b Gr2b2g4s4n4l18p 1", "index": 39, "model": "branch-rl-large", "targetPly": 5, "seed": 7, "batchSize": 256}
 ```
 
 `--json` の各行の最後には、どこから来た図かが入ります: `model`（重みの `config.json` の名前）、`targetPly`（`--ply`）、`seed`（`--seed`）、`batchSize`（`--batch-size`。図はこれにもよります。次の節を参照）。`--sfen` のときは 4 つとも `null` です。いくつもの実行の出力を混ぜても、どの条件の図か追えるように、また図を配るときに由来が残るように（「データの由来」）、`--json` の行には必ず入れます。文字の出力には入りません。
 
-- `--model`: `sft-small`・`sft-medium`・`sft-large`・`branch-rl-large`（既定、論文で使った重み）・`branch-rl-large-ema`。モデルカードにある比べの重み `rl-indep-large-s0`・`rl-indep-large-s1`・`rl-branchonly-large-s0`・`rl-branchonly-large-s1`（それぞれ `-ema` 付きも）も選べます。別の Hugging Face のリポジトリの重みは `--repo-id`（と `--revision`）で、手元のファイルは `--weights-dir DIR`（`config.json` と `model.safetensors` のあるディレクトリ。ダウンロードはしません）で使います。
-- `--ply`（1・3・5・7・9・11）、`--count`、`--seed`、`--device`（`cpu`・`cuda`・`cuda:N`・`mps`）。`--defenders`（`0`〜`5`・`6+`）は玉方の盤上の駒の数（玉を除く）を条件にします（既定は指定なし）。
+- `--model`: `sft-small`・`sft-medium`・`sft-large`・`branch-rl-large`（既定、論文で使った重み）・`branch-rl-large-ema`。モデルカードにある比べの重み `rl-indep-large-s0`・`rl-indep-large-s1`・`rl-branchonly-large-s0`・`rl-branchonly-large-s1`（それぞれ `-ema` 付きも）と、M18 の重み（`m18*`、「[M18 の重み](#m18-の重み)」）も選べます。別の Hugging Face のリポジトリの重みは `--repo-id`（と `--revision`）で、手元のファイルは `--weights-dir DIR`（`config.json` と `model.safetensors` のあるディレクトリ。ダウンロードはしません）で使います。
+- `--ply`（1・3・5・7・9・11。M18 のモデルは 13・15 も）、`--count`、`--seed`、`--device`（`cpu`・`cuda`・`cuda:N`・`mps`）。`--defenders`（`0`〜`5`・`6+`）は玉方の盤上の駒の数（玉を除く）を条件にします（既定は指定なし）。
 - 復号: `--rounds`（既定 24）、`--temperature`（既定 1.0）、`--top-p`（既定 0.95。1.0 で無効）、`--no-redo-check`（規則を破ったラウンドの引き直しをやめる）。`--plain` は `--top-p 1.0 --no-redo-check` と同じです。既定は論文の復号です。redo-check があれば、一揃いより多い駒、同じ側の二歩、動けない駒のある図は出ません（玉方の玉への王手は、最後の段で残ることがあります）。redo-check が無ければ、そうした図は `invalid` と出ます。
 - `--solver`（または環境変数 `TSUME_SOLVER_BIN`）でソルバの実行ファイルを指定します。`--skip-reduce` で規約 D を飛ばします。`--threads` はソルバのスレッド数です（既定はすべてのコア。「スレッドとメモリ」を参照）。
-- `--max-ply` はソルバの探索の上限です。既定の 13 は速さのためで、論文の判定は 15 手までです。`--max-ply 15` で同じ上限になります。合うのは判定の上限だけで、論文の評価の数値は、そこで使った標本・条件・復号にもよるので、これだけでは再現しません。13 のままだと、15 手でしか詰まない図は「詰まない」と出ます。
+- `--max-ply` はソルバの探索の上限です。既定の 13（`--ply 15` のときは 15）は速さのためで、論文の判定は 15 手までです。`--max-ply 15` で同じ上限になります。合うのは判定の上限だけで、論文の評価の数値は、そこで使った標本・条件・復号にもよるので、これだけでは再現しません。13 のままだと、15 手でしか詰まない図は「詰まない」と出ます。
 - `--sfen SFEN` を付けると、生成のかわりに与えた局面を判定します（何回でも付けられます。モデルは読み込みません）。
 - `--batch-size`（既定 256）: 次の節を参照。
 - 同じ seed と同じ種類のデバイスなら、生成は決定的です。デバイスが違うと、同じ seed でも違う図が出ます。
 
 CPU で `branch-rl-large` を `--ply 3 --count 8` で動かすと、読み込みが 1 秒未満（ダウンロードの後）、生成が 7〜8 秒、判定が 14〜19 秒で、メモリのピークはソルバを含めて 0.6〜1.3 GB です（時間は Windows の PC 1 台でソルバ 1.8.0 で、メモリは Windows と macOS で測りました。このソルバの規約 B は厳しくなった分、判定が遅く、長い詰みほど遅くなります）。初回は重みを 343 MB ダウンロードします（キャッシュの場所は上の「重み」）。GPU（`--device cuda`、CUDA 版の PyTorch が要ります）でのメモリは測っていません。1〜2 GB ほどの見込みです。`--model sft-small`（約 30 MB）でも動き、より速く終わります。
+
+### M18 の重み
+
+M18（2026-12）は、論文のモデル（M17）の次の世代です。3,490 万図で事前学習し、15 手詰まで頼むことができ、条件が 4 つ増え、このソルバと同じ厳しい規約 B で判定しました。48 個のフォルダと、測った数値は[モデルカード](https://huggingface.co/tokoroten-jp/tsume-gen)にあります。論文の結果は M17 の重みだけによるもので、ここの既定も `branch-rl-large` のままです。
+
+```bash
+.venv/bin/python examples/quickstart_m18.py             # m18-rl-b2 に 11 手詰を頼み、盤を文字で表示
+.venv/bin/python examples/conditions_m18.py             # 手数・条件・重みを変える
+.venv/bin/python examples/generate_and_judge.py --model m18-rl-b2 --ply 9 --count 256 --device cuda
+# Windows: .venv\Scripts\python examples/...
+```
+
+- まず `m18-rl-b2`（強化学習の後）か `m18-sft-large-k5-d2b-ema`（事前学習だけ）を使ってください（どちらも 344 MB）。CPU で軽く試すなら `m18-sft-small-k3-d2a-ema`（30 MB）です。
+- 名前の `k<k>` は、盤面と一緒に埋める正解手順の手数で、`line` は最大 `k` 手になります（`m18-rl-*` は 5 手）。`k0` と `r<n>`（目標を持たない追加の枠）のモデルでは `line` は `null` です。
+- 長い手数の完全作はまれです。モデルカードの `m18-rl-b2` では、頼んだ手数ちょうどの極小完全作は 1,000 試行あたり、9 手で約 32、11 手で 8.5、13 手で 3.3、15 手で 1.3 でした。この判定は、同じ規約の別のソルバによります。ここのソルバは、予算が尽きると `unknown` を返すことがあります。
+- M18 では、`--band sound`（サンプルが頼むもの）が、新しい条件の `YK=none`（余詰なし）と `DK=none`（ほかの欠陥なし）も一緒に指定します。学習のときと同じです。
 
 ### たくさん作る
 
@@ -155,17 +172,18 @@ CPU で `branch-rl-large` を `--ply 3 --count 8` で動かすと、読み込み
 
 ### 生成器だけを使う
 
-`generator/generate_min.py` は判定をせずに生成し、図ごとに 1 つの JSON（`{"index", "sfen", "line"}`）を出します:
+`generator/generate_min.py` は判定をせずに生成し、図ごとに 1 つの JSON（`{"index", "sfen", "line"}`。SFEN は、残りの駒をすべて玉方の持駒に書いた完全な局面）を出します:
 
 ```bash
 .venv/bin/python generator/generate_min.py --model branch-rl-large --ply 5 --count 8 --seed 1
 .venv/bin/python generator/generate_min.py --ply 7 --band sound --cond "T1=sac,H=1"
+.venv/bin/python generator/generate_min.py --model m18-rl-b2 --ply 11 --cond "FIN=3"
 ```
 
 サンプルと同じ `--model`・`--repo-id`・`--revision`・`--weights-dir`・`--ply`・`--defenders`・`--count`・`--seed`・`--device` と復号のオプションに加えて、条件を 2 つ取ります:
 
 - `--band`（既定 `sound`）: 求める判定の区分。`sound`（主線に余詰が無い）、`yozume`（余詰がある）、`defect`（そのほかの規約の傷）、`none`（指定なし）。
-- `--cond 名前=値,...`: そのほかの条件。名前と値はファイルの `EXTRA_CONDITIONS` にあります。`T1`〜`T12` は主線の手筋（たとえば `T1` は `none`・`sac`・`free_sac`、ほとんどは `no` / `yes`）、`T13` は玉方の盤上の駒（`--defenders` が決めるもの）、`A` は攻方の盤上の駒、`H` は攻方の持駒、`M` は学習データの行が作られた経路です。書かなかった名前は指定なしです。
+- `--cond 名前=値,...`: そのほかの条件。名前と値はファイルの `EXTRA_CONDITIONS` にあります。`T1`〜`T12` は主線の手筋（たとえば `T1` は `none`・`sac`・`free_sac`、ほとんどは `no` / `yes`）、`T13` は玉方の盤上の駒（`--defenders` が決めるもの）、`A` は攻方の盤上の駒、`H` は攻方の持駒、`M` は学習データの行が作られた経路です。書かなかった名前は指定なしです。M18 のモデルは、さらに 4 つを取ります（`EXTRA_CONDITIONS_M18`）: `YK`（余詰。`none`・`yes`）、`DK`（欠陥。`none`・`komaAmari`・`inert`・`komaAmari+inert`・`nonMinimal`）、`UFZ`（打歩詰の打開・回避。`none`・`dakai`・`kaihi`）、`FIN`（詰め上がりの盤上の駒の数、玉を含む。`3`・`4`・`5+`、3 は清涼詰）。`M` には `repair` が増えました。
 
 出力は判定していません。SFEN をサンプルの `--sfen` か、ソルバの段に渡してください。
 
@@ -231,6 +249,8 @@ USI では `G*3a 2a3a 3b3a+ 4a3a S*2b 3a4a S*3b 4a3b 4d3c+ 3b4a 2b3a+ 4a3a 1c2b+
 
 このほか、ランダムな配置から探した図と、過去の生成器が生成した図を、ソルバで判定して使っています。データセットでは、各図の由来を行ごとに記録しています。生成器が生成する図にも、学習データを通じてこれらの由来があります。
 
+M18 の重みは、同じデータベースから後の時点で選んだ、より大きな学習データで事前学習しました（[tokoroten-jp/tsume-gen-m18-pretraining](https://huggingface.co/datasets/tokoroten-jp/tsume-gen-m18-pretraining)）。上の 2 つの第三者のデータは、ここにも含まれます。追加のデータを使った重みは、モデルカードに書いています。
+
 ## ライセンス
 
 - コード: MIT（[LICENSE](LICENSE)）。ただし `paper/` を除きます。
@@ -255,13 +275,12 @@ USI では `G*3a 2a3a 3b3a+ 4a3a S*2b 3a4a S*3b 4a3b 4d3c+ 3b4a 2b3a+ 4a3a 1c2b+
 
 ## 現状
 
-2026-12-08 の時点です。
+2026-12-25 の時点です。
 
-**規約 B は、正解より長い別の詰みも余詰と数えます。** このリポジトリのソルバ（パイプライン 0.19.0）は、主線の攻方の手（最終手を除く）で、正解以外の王手が何手で詰んでも余詰と判定します。余詰と数えないもの（非限定）は 3 つです: 成と不成で、その後の手順が合流するもの。玉への同じ筋で、距離だけが違う同じ駒の打ちで、その手順が主線に合流するもの（遠打）。1 手詰で、詰ます手がどれも同じ駒のもの。正解以外の王手を退けるには「どの手数でも詰まない」ことを探索で示す必要があり、予算の中で示せなければ、その図は `sound` でなく `unknown`（`rule_b_budget_exhausted`）です。論文の数値とデータセットの v5 は、ソルバ 1.8.0（パイプライン 0.17.0）の前の規約によります。前の規約は、主線の残りの手数の中で詰む王手だけを余詰としていました。データセットの完全作のすべての行をこの規約で判定し直し、v6 で公開します。
+**規約 B は、正解より長い別の詰みも余詰と数えます。** このリポジトリのソルバ（パイプライン 0.19.0）は、主線の攻方の手（最終手を除く）で、正解以外の王手が何手で詰んでも余詰と判定します。余詰と数えないもの（非限定）は 3 つです: 成と不成で、その後の手順が合流するもの。玉への同じ筋で、距離だけが違う同じ駒の打ちで、その手順が主線に合流するもの（遠打）。1 手詰で、詰ます手がどれも同じ駒のもの。正解以外の王手を退けるには「どの手数でも詰まない」ことを探索で示す必要があり、予算の中で示せなければ、その図は `sound` でなく `unknown`（`rule_b_budget_exhausted`）です。論文の数値とデータセットの v5 は、ソルバ 1.8.0（パイプライン 0.17.0）の前の規約によります。前の規約は、主線の残りの手数の中で詰む王手だけを余詰としていました。データセットの v6 では、3 手詰以上の完全作を（31 行を除いて）この規約で判定し直しました。
 
 今後:
 
-- この規約 B で判定したデータセットの v6。
 - 生成器の学習のコード（データセットからの学習例の抽出、事前学習、強化学習）。
 - 量産の仕組み（生成、ソルバでの判定、盤面縮約、余詰を消す駒足し）。
 - 論文の完全版（arXiv）と、予稿集のページ番号（[`paper/README.md`](paper/README.md)）。

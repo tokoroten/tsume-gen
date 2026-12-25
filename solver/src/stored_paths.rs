@@ -1,5 +1,6 @@
 //! `Π` and the final-move alternative of a **stored** solution graph
-//! (`main-line-paths`, catalog schema v2.5 `n_main_paths` / `has_final_alt`),
+//! (`main-line-paths`, catalog schema v2.5 `n_main_paths` / `has_final_alt`,
+//! and since 2026-12-14 schema v2.11 `final_board_pieces`: [`final_board_pieces`]),
 //! and its designated main line (`stored-main-line`, 1.8.0: the line the gate
 //! of this build would display for the stored graph, without solving).
 //!
@@ -176,14 +177,77 @@ fn check_region_walk(graph: &Graph) -> Result<()> {
 /// `|Π|` (under `cap`) and the final-move alternative of a stored graph.  The
 /// attacker is the side to move at the root.
 pub fn measure_graph(graph: &SolverGraphJson, cap: usize) -> Result<StoredPaths> {
-    let graph = graph_from_json(graph)?;
-    let root = graph
+    Ok(measure_built(&graph_from_json(graph)?, cap).0)
+}
+
+/// [`StoredPaths`] and [`final_board_pieces`] of one built graph (read once).
+fn measure_built(graph: &Graph, cap: usize) -> (StoredPaths, Option<FinalPieces>) {
+    let attacker = graph
         .node(graph.root)
-        .expect("graph_from_json checks the root");
-    let attacker = root.position().side;
-    Ok(StoredPaths {
-        n_main_paths: main_line_paths(&graph, attacker, cap).map(|paths| paths.len()),
-        has_final_alt: has_final_move_alternative(&graph, attacker),
+        .expect("graph_from_json checks the root")
+        .position()
+        .side;
+    let paths = StoredPaths {
+        n_main_paths: main_line_paths(graph, attacker, cap).map(|paths| paths.len()),
+        has_final_alt: has_final_move_alternative(graph, attacker),
+    };
+    (paths, final_board_pieces(graph, attacker))
+}
+
+/// The pieces on the board at the mate (詰め上がりの駒数, catalog schema v2.11
+/// `final_board_pieces`). When several final moves mate, a drop is preferred for
+/// the count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FinalPieces {
+    /// Occupied squares after the final move, both sides, the defender's king
+    /// included (a 清涼詰 is 3).
+    pub count: usize,
+    /// The drop rule decided it: the displayed final move is a board move and
+    /// another correct move of the same node is a drop, so `count` is the
+    /// drop's (one more than the node's board), not the displayed move's.
+    pub by_drop: bool,
+}
+
+/// [`FinalPieces`] of a graph: the designated main line
+/// ([`designated_main_line`], the walk `stored-main-line` and `solve
+/// --emit-main-line` write) followed from the root to its final attack node
+/// `f`; the board after the line's final move, except that when a correct move
+/// `C(f)` (a mate in one, the final-move alternatives `has_final_alt` counts)
+/// is a drop and the displayed one is not, the board after a drop: `f`'s board
+/// plus one (a drop never captures, and every drop gives the same count).  Only
+/// `f` of the displayed line is read: a final-move alternative elsewhere in `R`
+/// ends at another position and changes nothing.  `None` when the line does not
+/// reach a terminal mate ([`MainLine::complete`](crate::exact::MainLine)) or a
+/// move of it is not in the graph.  A function of the graph alone: a row whose
+/// stored `main_line` is another path of `Π` gets the same value.
+pub fn final_board_pieces(graph: &Graph, attacker: u8) -> Option<FinalPieces> {
+    let line = designated_main_line(graph, attacker);
+    if !line.complete {
+        return None;
+    }
+    let (last, before) = line.moves.split_last()?;
+    let mut id = graph.root;
+    for usi in before {
+        let node = graph.node(id)?;
+        id = node.moves().iter().find(|m| m.usi() == *usi)?.next()?;
+    }
+    let node = graph.node(id)?;
+    if !node.attack() {
+        return None;
+    }
+    let shown = node.moves().iter().find(|m| m.usi() == *last)?.mv();
+    let position = node.position();
+    let drop_finish = correct_moves(node).iter().any(|m| m.mv().is_drop());
+    Some(if drop_finish && !shown.is_drop() {
+        FinalPieces {
+            count: position.board_piece_count() + 1,
+            by_drop: true,
+        }
+    } else {
+        FinalPieces {
+            count: position.applied(shown).board_piece_count(),
+            by_drop: false,
+        }
     })
 }
 
@@ -210,6 +274,18 @@ fn graph_of_solution(solution: &Value) -> Result<SolverGraphJson> {
 /// holding its JSON (the catalog's `puzzles.solution` text).
 pub fn measure_solution(solution: &Value, cap: usize) -> Result<StoredPaths> {
     measure_graph(&graph_of_solution(solution)?, cap)
+}
+
+/// [`measure_solution`] and [`final_board_pieces`] of a record's `solution`,
+/// the graph built once (what `main-line-paths` writes).
+pub fn measure_solution_full(
+    solution: &Value,
+    cap: usize,
+) -> Result<(StoredPaths, Option<FinalPieces>)> {
+    Ok(measure_built(
+        &graph_from_json(&graph_of_solution(solution)?)?,
+        cap,
+    ))
 }
 
 /// The designated main line of a stored graph ([`designated_main_line`], the
@@ -293,8 +369,12 @@ pub fn stored_main_line_line(line: &str) -> String {
 }
 
 /// One output line of `main-line-paths` for one input line:
-/// `{"canonicalHash", "nMainPaths", "hasFinalAlt", "error"}`.  A failure is
-/// reported in `error` (with `nMainPaths: null, hasFinalAlt: 0`), never raised.
+/// `{"canonicalHash", "nMainPaths", "hasFinalAlt", "finalBoardPieces",
+/// "finalByDrop", "error"}` (the last two since 2026-12-14, [`FinalPieces`]:
+/// `finalBoardPieces` null when the designated line does not reach a mate,
+/// `finalByDrop` 1 when the drop rule decided it).  A failure is reported in
+/// `error` (with `nMainPaths: null, hasFinalAlt: 0, finalBoardPieces: null,
+/// finalByDrop: 0`), never raised.
 pub fn main_line_paths_line(line: &str, cap: usize) -> String {
     let (hash, result) = match serde_json::from_str::<Value>(line) {
         Err(error) => (Value::Null, Err(anyhow!("input is not JSON: {error}"))),
@@ -306,7 +386,7 @@ pub fn main_line_paths_line(line: &str, cap: usize) -> String {
                 // known; the checks above refuse what would assert) becomes
                 // this row's `error`.
                 Some(solution) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    measure_solution(solution, cap)
+                    measure_solution_full(solution, cap)
                 }))
                 .unwrap_or_else(|_| Err(anyhow!("internal error (panic)"))),
             };
@@ -314,16 +394,20 @@ pub fn main_line_paths_line(line: &str, cap: usize) -> String {
         }
     };
     let value = match result {
-        Ok(paths) => json!({
+        Ok((paths, pieces)) => json!({
             "canonicalHash": hash,
             "nMainPaths": paths.n_main_paths,
             "hasFinalAlt": u8::from(paths.has_final_alt),
+            "finalBoardPieces": pieces.map(|p| p.count),
+            "finalByDrop": u8::from(pieces.is_some_and(|p| p.by_drop)),
             "error": null,
         }),
         Err(error) => json!({
             "canonicalHash": hash,
             "nMainPaths": null,
             "hasFinalAlt": 0,
+            "finalBoardPieces": null,
+            "finalByDrop": 0,
             "error": format!("{error:#}"),
         }),
     };
@@ -388,6 +472,119 @@ mod tests {
                 assert_eq!(measure_graph(&json, 512).unwrap(), expected, "{sfen}");
             }
         }
+    }
+
+    /// The graph of a solve, accepted by the gate or not (a refused diagram
+    /// still has the graph the catalogue would store for a negative).
+    fn any_graph(sfen: &str, max_ply: u32) -> Graph {
+        let position = parse_sfen(sfen).unwrap();
+        exact_validate_with_rules(
+            &mut Solver::new(),
+            &position,
+            Some(max_ply),
+            max_ply,
+            2_000_000,
+            true,
+            TsumeRules::puzzle(),
+        )
+        .result
+        .graph
+        .expect("graph")
+    }
+
+    /// The designated line replayed on the root position: its final board.
+    fn replayed(graph: &Graph) -> (Vec<String>, usize) {
+        let root = graph.node(graph.root).unwrap().position();
+        let line = designated_main_line(graph, root.side);
+        assert!(line.complete);
+        let mut position = root;
+        for usi in &line.moves {
+            position = position.applied(Move::from_usi(usi.as_str()).unwrap());
+        }
+        let moves = line.moves.iter().map(|m| m.as_str().to_string()).collect();
+        (moves, position.board_piece_count())
+    }
+
+    /// `final_board_pieces` through the stored JSON, as `main-line-paths` writes it.
+    fn pieces_line(graph: &Graph) -> (Value, Value) {
+        let solution = json!({ "graph": pruned_graph_to_json(&prune_solver_graph(graph)) });
+        let line = json!({ "canonicalHash": "h", "solution": solution }).to_string();
+        let out: Value = serde_json::from_str(&main_line_paths_line(&line, 512)).unwrap();
+        assert_eq!(out["error"], Value::Null);
+        (out["finalBoardPieces"].clone(), out["finalByDrop"].clone())
+    }
+
+    #[test]
+    fn a_drop_finish_counts_over_the_displayed_board_move() {
+        // Mate in one by 1c1b, 2c2b, G*1b, G*2b, ...; two golds in hand, so every
+        // finish leaves one (Amari) and the line shows the smallest USI, 1c1b:
+        // 3 pieces, but a drop finish exists, so 4.
+        let graph = any_graph("8k/9/7GG/9/9/9/9/9/9 b 2G 1", 1);
+        let (moves, shown) = replayed(&graph);
+        assert_eq!(moves, ["1c1b"]);
+        assert_eq!(shown, 3);
+        let attacker = graph.node(graph.root).unwrap().position().side;
+        assert_eq!(
+            final_board_pieces(&graph, attacker),
+            Some(FinalPieces {
+                count: 4,
+                by_drop: true
+            })
+        );
+        assert_eq!(pieces_line(&graph), (json!(4), json!(1)));
+        // One gold in hand: the drop is the Clean finish the line shows already.
+        let graph = any_graph("8k/9/7GG/9/9/9/9/9/9 b G 1", 1);
+        let (moves, shown) = replayed(&graph);
+        assert!(moves[0].starts_with("G*"), "{moves:?}");
+        assert_eq!(shown, 4);
+        assert_eq!(pieces_line(&graph), (json!(4), json!(0)));
+    }
+
+    #[test]
+    fn a_promoting_capture_on_the_last_move() {
+        // 1e1b+ takes the pawn on 1b (1e1b and 2c1b take it too): 5 pieces, then 4.
+        let sfen = "7nk/8p/7G1/9/8L/9/9/9/9 b - 1";
+        assert_eq!(parse_sfen(sfen).unwrap().board_piece_count(), 5);
+        let graph = any_graph(sfen, 1);
+        let (moves, shown) = replayed(&graph);
+        assert_eq!(moves, ["1e1b+"]);
+        assert_eq!(shown, 4);
+        assert_eq!(pieces_line(&graph), (json!(4), json!(0)));
+    }
+
+    #[test]
+    fn the_final_board_is_the_designated_line_s() {
+        for (sfen, ply, twin) in [
+            // final-move alternatives (has_final_alt) and the mirror
+            ("9/9/9/9/9/5+B+R2/5G3/2G6/4k4 b - 1", 3, None),
+            ("9/9/9/9/9/2+R+B5/3G5/6G2/4k4 b - 1", 3, None),
+            // a merged promotion twin below the root (3b2a / 3b2a+, both taken;
+            // tests/promotion_twin.rs): the line shows the promotion
+            (
+                "6rg1/6Bk1/7N1/6+N+P1/9/9/9/9/9 b rb3g4s2n4l17p 1",
+                5,
+                Some("3b2a+"),
+            ),
+        ] {
+            let graph = any_graph(sfen, ply);
+            let (moves, shown) = replayed(&graph);
+            if let Some(twin) = twin {
+                assert!(moves.iter().any(|m| m == twin), "{sfen}: {moves:?}");
+            }
+            let attacker = graph.node(graph.root).unwrap().position().side;
+            let pieces = final_board_pieces(&graph, attacker).unwrap();
+            assert!(!pieces.by_drop, "{sfen}");
+            assert_eq!(pieces.count, shown, "{sfen}");
+            assert_eq!(pieces_line(&graph), (json!(shown), json!(0)), "{sfen}");
+        }
+    }
+
+    #[test]
+    fn errors_carry_no_final_pieces() {
+        let out: Value =
+            serde_json::from_str(&main_line_paths_line(r#"{"canonicalHash":"h"}"#, 512)).unwrap();
+        assert_eq!(out["finalBoardPieces"], Value::Null);
+        assert_eq!(out["finalByDrop"], json!(0));
     }
 
     #[test]

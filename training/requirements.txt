@@ -1,4 +1,5 @@
-# training/restore_m17.py: rebuild the M17 trainer's input files from the
-# Hugging Face dataset tokoroten-jp/tsume-gen-m17-pretraining.
+# training/restore_m17.py and training/restore_m18.py: rebuild the M17 and M18
+# trainers' input files from the Hugging Face datasets
+# tokoroten-jp/tsume-gen-m17-pretraining and tokoroten-jp/tsume-gen-m18-pretraining.
 pyarrow>=15
 numpy>=1.26
