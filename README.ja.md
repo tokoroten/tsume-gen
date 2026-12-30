@@ -33,14 +33,15 @@ python examples/quickstart_m18.py --model m18-sft-small-k3-d2a-ema
 | 論文そのもの（PDF と図） | このリポジトリの [`paper/`](paper/README.md) | 公開済み |
 | ブラウザでの作問 | <https://tsume.quest/generate> | 公開済み（このリポジトリの対象外） |
 | 論文では使っていないもの: 前の世代の重み M17（11 手詰まで）と、その学習データ | <https://huggingface.co/tokoroten-jp/tsume-gen>、<https://huggingface.co/datasets/tokoroten-jp/tsume-gen-m17-pretraining> | 公開済み |
+| 論文では使っていないもの: 後に作った大きい生成器 M19（17 手以上も頼めるもの。「[M19 の重み](#m19-の重み)」） | <https://huggingface.co/tokoroten-jp/tsume-gen> | 重みは公開済み、学習データは非公開 |
 
 ## 中身
 
 | 置き場 | 中身 |
 | --- | --- |
 | [`solver/`](solver/README.md) | Rust の詰将棋ソルバ（crate `tsume-solver`）。厳密な詰み探索、作品の規約、図を判定する JSON Lines の段 `validate`・`solve`・`reduce`。データセットの図を作ったサブコマンド（`distill`・`extend`・`mine`）もソルバの一部として入っています。 |
-| [`generator/`](generator/README.md) | `generate_min.py`: 生成器の推論のコード（PyTorch）を 1 つのファイルにしたもの。モデル、重みの読み込み、条件の入力、マスクを外していく復号、SFEN と主線の最初の数手の出力。論文の重み（M18）と、前の世代の重み（M17）を読めます。単独でも動きます（`python generator/generate_min.py --help`）。|
-| [`examples/`](examples/README.md) | `generate_and_judge.py`: サンプル。Hugging Face から重みを取得し、図を生成し、ソルバで判定します。`quickstart_m18.py`・`conditions_m18.py`: 論文の重み（M18）の短い見本（ソルバは使いません）。 |
+| [`generator/`](generator/README.md) | `generate_min.py`: 生成器の推論のコード（PyTorch）を 1 つのファイルにしたもの。モデル、重みの読み込み、条件の入力、マスクを外していく復号、SFEN と主線の最初の数手の出力。論文の重み（M18）、前の世代の重み（M17）、論文の後に作った M19 の重みを読めます。単独でも動きます（`python generator/generate_min.py --help`）。|
+| [`examples/`](examples/README.md) | `generate_and_judge.py`: サンプル。Hugging Face から重みを取得し、図を生成し、ソルバで判定します。`quickstart_m18.py`・`conditions_m18.py`: 論文の重み（M18）の短い見本（ソルバは使いません）。`quickstart_m19.py`: M19 の同じような見本。 |
 | [`paper/`](paper/README.md) | 論文（PDF）と図。著作権は情報処理学会にあり、MIT ライセンスの対象外です。 |
 | [`requirements.txt`](requirements.txt) | `generator/` とサンプルが使う Python のパッケージ。 |
 | [`training/`](training/README.md) | 学習のコード。Hugging Face のデータセットから、事前学習に読ませたファイルをバイト単位で同じに作り直すもの（`restore_m18.py`、`restore_m17.py`）、事前学習（`pretrain.py`）、論文の強化学習（`rl.py`）、前の世代の強化学習（`rl_m17.py`）。パッケージは `training/requirements.txt`。 |
@@ -135,19 +136,19 @@ x86_64 では x86-64-v3（AVX2・BMI2）向けにビルドします（`solver/.c
 
 reasons のマスは USI のマス（筋 1〜9、段 `a`〜`i`）です。ソルバ自身のレコード（`reduce` の段の `reduction.removed`）では、マスは 0〜80 の番号です: `段 * 9 + 列`（段 0 = `a`、列 0 = 9 筋）。番号 `n` は筋 `9 - n % 9`、段 `"abcdefghi"[n // 9]` です（60 は `3g`、0 は `9a`、80 は `1i`）。
 
-**`line` と主線。** `line` は、モデルが図と一緒に出した最初の数手の見込みです（論文の生成器は 5 手、M17 のモデルは 3 手。「[M18 の重み](#m18-の重み)」を参照）。`mainLine` はソルバが決めた主線です。`sound` の図でも、よく違います。たとえば（CPU で `--model branch-rl-large --ply 5 --count 64 --seed 7 --json` の 39 図目）、モデルは `G*4h 5h5i 3f5f` と出しましたが、3 手目は動かす駒がありません。ソルバの主線は `3i4i` で詰み、頼んだ 5 手ではなく 3 手詰です:
+**`line` と主線。** `line` は、モデルが図と一緒に出した最初の数手の見込みです（論文の生成器と M19 は 5 手、M17 のモデルは 3 手。「[M18 の重み](#m18-の重み)」を参照）。`mainLine` はソルバが決めた主線です。`sound` の図でも、よく違います。たとえば（CPU で `--model branch-rl-large --ply 5 --count 64 --seed 7 --json` の 39 図目）、モデルは `G*4h 5h5i 3f5f` と出しましたが、3 手目は動かす駒がありません。ソルバの主線は `3i4i` で詰み、頼んだ 5 手ではなく 3 手詰です:
 
 ```
 {"sfen": "9/9/9/3+R5/9/9/9/4k4/6G2 b Gr2b2g4s4n4l18p 1", "line": ["G*4h", "5h5i", "3f5f"], "verdict": "sound", "reasons": [], "matePly": 3, "mainLine": ["G*4h", "5h5i", "3i4i"], "normalizedSfen": "9/9/9/3+R5/9/9/9/4k4/6G2 b Gr2b2g4s4n4l18p 1", "index": 39, "model": "branch-rl-large", "targetPly": 5, "seed": 7, "batchSize": 256}
 ```
 
-`--json` の各行の最後には、どこから来た図かが入ります: `model`（重みの `config.json` の名前）、`targetPly`（`--ply`）、`seed`（`--seed`）、`batchSize`（`--batch-size`。図はこれにもよります。「[たくさん作る](#たくさん作る)」を参照）。`--sfen` のときは 4 つとも `null` です。いくつもの実行の出力を混ぜても、どの条件の図か追えるように、また図を配るときに由来が残るように（「データの由来」）、`--json` の行には必ず入れます。文字の出力には入りません。
+`--json` の各行の最後には、どこから来た図かが入ります: `model`（重みの `config.json` の名前）、`targetPly`（`--ply`）、`seed`（`--seed`）、`batchSize`（`--batch-size`。図はこれにもよります。「[たくさん作る](#たくさん作る)」を参照）。`--sfen` のときは 4 つとも `null` です。`--cond`・`--subtract` を付けたときは、その値も `cond`・`subtract` として続きます。いくつもの実行の出力を混ぜても、どの条件の図か追えるように、また図を配るときに由来が残るように（「データの由来」）、`--json` の行には必ず入れます。文字の出力には入りません。
 
-- `--model`: M18 の重み（`m18*`、「[M18 の重み](#m18-の重み)」。既定は論文の生成器 `m18-sft-large-k5-d2b-ema`）か、前の世代 M17 の `sft-small`・`sft-medium`・`sft-large`・`branch-rl-large`・`branch-rl-large-ema` と、モデルカードにある比べの重み `rl-indep-large-s0`・`rl-indep-large-s1`・`rl-branchonly-large-s0`・`rl-branchonly-large-s1`（それぞれ `-ema` 付きも）。別の Hugging Face のリポジトリの重みは `--repo-id`（と `--revision`）で（フォルダの名前は、上のどれかであること）、手元のファイルは `--weights-dir DIR`（`config.json` と `model.safetensors` のあるディレクトリ。ダウンロードはしません）で使います。
-- `--ply`（1・3・5・7・9・11。M18 のモデルは 13・15 も）、`--count`、`--seed`、`--device`（`cpu`・`cuda`・`cuda:N`・`mps`）。`--defenders`（`0`〜`5`・`6+`）は玉方の盤上の駒の数（玉を除く）を条件にします（既定は指定なし）。
+- `--model`: M18 の重み（`m18*`、「[M18 の重み](#m18-の重み)」。既定は論文の生成器 `m18-sft-large-k5-d2b-ema`）、M19 の重み `m19-sft-xl-ema`・`m19-sft-xl`（「[M19 の重み](#m19-の重み)」）、前の世代 M17 の `sft-small`・`sft-medium`・`sft-large`・`branch-rl-large`・`branch-rl-large-ema` と、モデルカードにある比べの重み `rl-indep-large-s0`・`rl-indep-large-s1`・`rl-branchonly-large-s0`・`rl-branchonly-large-s1`（それぞれ `-ema` 付きも）。別の Hugging Face のリポジトリの重みは `--repo-id`（と `--revision`）で（フォルダの名前は、上のどれかであること）、手元のファイルは `--weights-dir DIR`（`config.json` と `model.safetensors` のあるディレクトリ。ダウンロードはしません）で使います。
+- `--ply`（1・3・5・7・9・11。M18・M19 のモデルは 13・15 も。M19 は 17 と 0 も、「[M19 の重み](#m19-の重み)」）、`--count`、`--seed`、`--device`（`cpu`・`cuda`・`cuda:N`・`mps`）。`--defenders`（`0`〜`5`・`6+`）は玉方の盤上の駒の数（玉を除く）を条件にします（既定は指定なし）。`--cond` と `--subtract` は「[生成器だけを使う](#生成器だけを使う)」に書きました。
 - 復号: `--rounds`（既定 24）、`--temperature`（既定 1.0）、`--top-p`（既定 0.95。1.0 で無効）、`--no-redo-check`（規則を破ったラウンドの引き直しをやめる）。`--plain` は `--top-p 1.0 --no-redo-check` と同じです。既定は論文の復号（§3.3）で、温度は 1.0 です。redo-check があれば、一揃いより多い駒、同じ側の二歩、動けない駒のある図は出ません（玉方の玉への王手は、最後の段で残ることがあります）。redo-check が無ければ、そうした図は `invalid` と出ます。
 - `--solver`（または環境変数 `TSUME_SOLVER_BIN`）でソルバの実行ファイルを指定します。`--skip-reduce` で規約 D を飛ばします。`--threads` はソルバのスレッド数です（既定はすべてのコア。「スレッドとメモリ」を参照）。
-- `--max-ply` はソルバの探索の上限です。既定の 13（`--ply 15` のときは 15）は速さのためです。論文の評価の数値は、別の判定器（「[現状](#現状)」）で別の標本を判定したものなので、この値をどう選んでも再現しません。13 のままだと、15 手でしか詰まない図は「詰まない」と出ます。
+- `--max-ply` はソルバの探索の上限です。既定の 13（`--ply 15` のときは 15、`--ply 17` のときは 25）は速さのためです。論文の評価の数値は、別の判定器（「[現状](#現状)」）で別の標本を判定したものなので、この値をどう選んでも再現しません。13 のままだと、15 手でしか詰まない図は「詰まない」と出ます。
 - `--sfen SFEN` を付けると、生成のかわりに与えた局面を判定します（何回でも付けられます。モデルは読み込みません）。
 - `--batch-size`（既定 256）: 「[たくさん作る](#たくさん作る)」を参照。
 - 同じ seed と同じ種類のデバイスなら、生成は決定的です。デバイスが違うと、同じ seed でも違う図が出ます。
@@ -181,6 +182,24 @@ model, _ = gm.load_model(weights)
 print(gm.judge_guess(model, weights, ["4k4/9/4P4/9/9/9/9/9/9 b G 1"]))   # SFEN のリスト
 ```
 
+### M19 の重み
+
+M19（2026-12）は、論文の後に作った大きいモデルです（2.04 億パラメータ、事前学習だけ）。**論文には入っていません。** 論文の生成器は M18 で、ここの既定も M18 のままです。重みは `m19-sft-xl-ema`（まずこちらを）と `m19-sft-xl`（平均を取らない重み）で、どちらも 815 MB です。
+
+```bash
+.venv/bin/python examples/quickstart_m19.py                                                       # 生成だけ
+.venv/bin/python examples/generate_and_judge.py --model m19-sft-xl-ema --ply 9 --count 8 --subtract yozume@1.5
+.venv/bin/python examples/generate_and_judge.py --model m19-sft-xl-ema --ply 17 --count 8 --subtract yozume@1.5
+.venv/bin/python examples/generate_and_judge.py --model m19-sft-xl-ema --ply 0 --count 8           # 王手の無い図（不詰）
+# Windows: .venv\Scripts\python examples/...
+```
+
+- `--ply 17` は「17 手**以上**」です。サンプルは 25 手まで探索し（`--max-ply` で変えられます）、まとめの「sound at the target length」は 17 手以上の `sound` を全部数えます。
+- `--ply 0` は王手の無い図、`--cond ST=nomate` は詰まない図を頼みます。詰まない図の `--ply 9` は、王手が続けて 5 回まで（9 = 2 × 5 − 1）という意味です。どちらも `line` は `null` です。サンプルのまとめは、ソルバが `--max-ply` までに詰みを見つけなかった図を数えます。詰まないことの証明ではありません。
+- `--subtract yozume@W` は余詰を避けます（余詰引き）。ラウンドごとに、余詰のある図の頼みでもモデルを動かし、そこから遠ざけます。既定は無しで、生成の時間は 2 倍になります。1.5 から試してください。M18 の重みでも使えます（M17 では使えません）。
+- `DF`（`1`〜`7`、7 が最も難しい）は、同じ手数の中での難しさです。`DK` は `KA`・`IN`・`NM` に分かれ、`M` は頼めません。値は `generator/generate_min.py` の `EXTRA_CONDITIONS_M19` にあります。
+- 測った成績、限界、学習データの由来は[モデルカード](https://huggingface.co/tokoroten-jp/tsume-gen)にあります。カードの M19 の成績は、ここのソルバ（規約 0.19.0）より後の規約（0.21.0）と別の判定器によるものなので、このサンプルで数えた値とは合いません。
+
 ### たくさん作る
 
 `--json` を付けて標準出力をファイルに向けます。1 行が 1 つの図とその判定です:
@@ -205,12 +224,14 @@ print(gm.judge_guess(model, weights, ["4k4/9/4P4/9/9/9/9/9/9 b G 1"]))   # SFEN 
 .venv/bin/python generator/generate_min.py --ply 5 --count 8 --seed 1
 .venv/bin/python generator/generate_min.py --ply 7 --band sound --cond "T1=sac,H=1"
 .venv/bin/python generator/generate_min.py --model m18-rl-b2 --ply 11 --cond "FIN=3"
+.venv/bin/python generator/generate_min.py --model m19-sft-xl-ema --ply 9 --cond "DF=6" --subtract yozume@1.5
 ```
 
-サンプルと同じ `--model`・`--repo-id`・`--revision`・`--weights-dir`・`--ply`・`--defenders`・`--count`・`--seed`・`--device` と復号のオプションに加えて、条件を 2 つ取ります:
+サンプルと同じ `--model`・`--repo-id`・`--revision`・`--weights-dir`・`--ply`・`--defenders`・`--cond`・`--subtract`・`--count`・`--seed`・`--device` と復号のオプションに加えて、`--band` を取ります:
 
 - `--band`（既定 `sound`）: 求める判定の区分。`sound`（主線に余詰が無い）、`yozume`（余詰がある）、`defect`（そのほかの規約の傷）、`none`（指定なし）。
-- `--cond 名前=値,...`: そのほかの条件。名前と値はファイルの `EXTRA_CONDITIONS` にあります。`T1`〜`T12` は主線の手筋（たとえば `T1` は `none`・`sac`・`free_sac`、ほとんどは `no` / `yes`）、`T13` は玉方の盤上の駒（`--defenders` が決めるもの）、`A` は攻方の盤上の駒、`H` は攻方の持駒、`M` は学習データの行が作られた経路です。書かなかった名前は指定なしです。M18 のモデルは、さらに 4 つを取ります（`EXTRA_CONDITIONS_M18`）: `YK`（余詰。`none`・`yes`）、`DK`（欠陥。`none`・`komaAmari`・`inert`・`komaAmari+inert`・`nonMinimal`）、`UFZ`（打歩詰の打開・回避。`none`・`dakai`・`kaihi`）、`FIN`（詰め上がりの盤上の駒の数、玉を含む。`3`・`4`・`5+`、3 は清涼詰）。`M` には `repair` が増えました。
+- `--cond 名前=値,...`: そのほかの条件。名前と値はファイルの `EXTRA_CONDITIONS` にあります。`T1`〜`T12` は主線の手筋（たとえば `T1` は `none`・`sac`・`free_sac`、ほとんどは `no` / `yes`）、`T13` は玉方の盤上の駒（`--defenders` が決めるもの）、`A` は攻方の盤上の駒、`H` は攻方の持駒、`M` は学習データの行が作られた経路です。書かなかった名前は指定なしです。M18 のモデルは、さらに 4 つを取ります（`EXTRA_CONDITIONS_M18`）: `YK`（余詰。`none`・`yes`）、`DK`（欠陥。`none`・`komaAmari`・`inert`・`komaAmari+inert`・`nonMinimal`）、`UFZ`（打歩詰の打開・回避。`none`・`dakai`・`kaihi`）、`FIN`（詰め上がりの盤上の駒の数、玉を含む。`3`・`4`・`5+`、3 は清涼詰）。`M` には `repair` が増えました。M19 の一覧は `EXTRA_CONDITIONS_M19` です（「[M19 の重み](#m19-の重み)」）。
+- `--subtract yozume@W`: M18 と M19 だけ。「[M19 の重み](#m19-の重み)」を参照。
 
 出力は判定していません。SFEN をサンプルの `--sfen` か、ソルバの段に渡してください。
 
@@ -278,6 +299,8 @@ USI では `G*3a 2a3a 3b3a+ 4a3a S*2b 3a4a S*3b 4a3b 4d3c+ 3b4a 2b3a+ 4a3a 1c2b+
 
 M17 の重みは、同じデータベースから 2026-11-03 の時点で選んだ、より小さな学習データで事前学習しました。データセットの v4（2026-11-01）より後の状態で、行の約 82 % は v4 にあります。tokoroten-jp/tsume-gen-m17-pretraining（<https://huggingface.co/datasets/tokoroten-jp/tsume-gen-m17-pretraining>）として公開していて、`training/restore_m17.py` で、学習に読ませたファイルをバイト単位で同じに作り直せます。上の 2 つの第三者のデータは、ここにも含まれます。
 
+M19 は、より後に選んだ学習データで事前学習しました。このデータは公開していません。上の 2 つの第三者のデータから作った図を含みます。
+
 ## ライセンス
 
 - コード: MIT（[LICENSE](LICENSE)）。ただし `paper/` を除きます。
@@ -302,7 +325,7 @@ M17 の重みは、同じデータベースから 2026-11-03 の時点で選ん�
 
 ## 現状
 
-2026-12-25 の時点です。
+2026-12-30 の時点です。
 
 **既定のモデルを 2026-12-25 に替えました。** `branch-rl-large`（M17）から、論文の生成器 `m18-sft-large-k5-d2b-ema` になりました。`--model branch-rl-large` を付けると前と同じ動きになります。
 

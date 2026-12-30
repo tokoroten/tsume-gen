@@ -11,6 +11,7 @@ numpy, safetensors and (for downloading) huggingface_hub.
     python generator/generate_min.py --model sft-small --ply 9 --defenders 6+ --plain
     python generator/generate_min.py --model m18-rl-b2 --ply 11 --count 8 --seed 1
     python generator/generate_min.py --ply 9 --cond FIN=3
+    python generator/generate_min.py --model m19-sft-xl-ema --ply 17 --subtract yozume@1.5
 
 Each output line is one JSON object:
 
@@ -26,10 +27,22 @@ decode or the model has none (``k0`` and the register models ``r<n>``).  Nothing
 a diagram is a mate: judge the output with the Rust solver (see
 ``examples/generate_and_judge.py``).
 
-Two generations are supported.  M17 (``sft-*``, ``branch-rl-*``, ``rl-*``)
+Three generations are supported.  M17 (``sft-*``, ``branch-rl-*``, ``rl-*``)
 takes 1-11 plies and 16 extra conditions.  M18 (``m18*``) takes 1-15 plies and
 20: a request for band ``sound`` also sets YK=none and DK=none, as in training
-and evaluation, unless ``--cond`` says otherwise.
+and evaluation, unless ``--cond`` says otherwise.  M19 (``m19*``) takes 1-15
+plies, 17 ("17 or longer") and 0 (a diagram with no check at all, so no mate),
+and 23 usable extra conditions: ST says whether there is a mate, KA / IN / NM
+replace DK, DF is the difficulty for the length.  A request for band ``sound``
+sets YK=none, KA=no, IN=no, NM=no and ST=mate; ``--cond ST=nomate`` asks for a
+diagram without a mate, and its ``line`` is ``null`` (the model learned no moves
+for those).
+
+``--subtract yozume@W`` (M18 and M19, off by default) steers away from
+alternative solutions: every round also runs the model on the request for a
+diagram *with* an alternative solution (same ply, same T13 / A / H) and decodes
+from ``A + W * (A - B)``, A the logits of the request and B those of the other.
+It doubles the computation; W = 1.5 is a good start.
 
 Token layout of a diagram (97 slots with three moves; 88 + 3k with k):
 
@@ -99,6 +112,8 @@ M18_MODELS = tuple(
                  + ["m18-sft-medium-k%d-d2a" % k for k in (0, 1, 3, 5, 7)]
                  + ["m18-sft-large-k%d-%s" % (k, b) for k in (3, 5) for b in ("d2a", "d2b")])
     for ema in ("", "-ema")) + tuple("m18-rl-%s%d" % (a, n) for a in "ab" for n in (1, 2, 3))
+#: The M19 folders, a larger model of the generation after the paper's.
+M19_MODELS = ("m19-sft-xl", "m19-sft-xl-ema")
 
 # ---------------------------------------------------------------- tokens
 
@@ -288,11 +303,28 @@ EXTRA_CONDITIONS_M18 = EXTRA_CONDITIONS[:-1] + (
     ("UFZ", ("none", "dakai", "kaihi", "yuuchi")),
     ("FIN", ("3", "4", "5+")),
 )
+#: M19's list: DK is split into KA (pieces left in hand), IN (an uninvolved
+#: piece) and NM (not minimal); ST is new (mate or not), and so is DF, the
+#: difficulty among problems of the same length (7 = the hardest).  M keeps
+#: its place but was never given in training, so it cannot be asked.
+EXTRA_CONDITIONS_M19 = EXTRA_CONDITIONS_M18[:17] + (
+    ("KA", ("no", "yes")),
+    ("IN", ("no", "yes")),
+    ("NM", ("no", "yes")),
+) + EXTRA_CONDITIONS_M18[18:] + (
+    ("ST", ("mate", "nomate")),
+    ("DF", ("1", "2", "3", "4", "5", "6", "7")),
+)
+#: What band ``sound`` adds to a request, and the only extra conditions an M19
+#: request for a diagram without a mate may name.
+SOUND_M18 = {"YK": "none", "DK": "none"}
+SOUND_M19 = {"YK": "none", "KA": "no", "IN": "no", "NM": "no", "ST": "mate"}
+NOMATE_CONDITIONS = ("ST", "T13", "A", "H", "DF")
 
 
 def condition_list(config) -> tuple:
     """The condition list (names and values) a model was trained with."""
-    for known in (EXTRA_CONDITIONS, EXTRA_CONDITIONS_M18):
+    for known in (EXTRA_CONDITIONS, EXTRA_CONDITIONS_M18, EXTRA_CONDITIONS_M19):
         if config.extra_conds == tuple((n, len(v)) for n, v in known):
             return known
     raise ValueError("unexpected extra conditions %s" % (config.extra_conds,))
@@ -303,11 +335,17 @@ def make_condition(model, ply: int, band: str = "sound", defenders=None, extra=N
     ids of the target ply, the band, then the extra conditions (``defenders``:
     the defender's board pieces other than the king, ``0``-``5`` or ``6+``;
     ``extra``: ``{name: value name}``; the rest unspecified).  An M18 model
-    asked for ``sound`` also gets YK=none and DK=none unless ``extra`` sets them."""
+    asked for ``sound`` also gets YK=none and DK=none unless ``extra`` sets them;
+    an M19 model YK=none, KA=no, IN=no, NM=no and ST=mate.  M19 only: ply 17 is
+    "17 or longer"; ST=nomate asks for a diagram without a mate (the band is
+    then left out, and ply is 2k - 1 with k the most checks in a row), and ply 0
+    for one without any check."""
     known = condition_list(model.config)
     extra = dict(extra or {})
     if known is EXTRA_CONDITIONS_M18 and band == "sound":
-        extra = {"YK": "none", "DK": "none", **extra}
+        extra = {**SOUND_M18, **extra}
+    if known is EXTRA_CONDITIONS_M19:
+        band, extra = _m19_request(ply, band, extra)
     if defenders is not None:
         extra["T13"] = str(defenders)
     plies = model.config.cond_plies
@@ -327,6 +365,63 @@ def make_condition(model, ply: int, band: str = "sound", defenders=None, extra=N
             raise ValueError("condition %s: %r is not one of %s" % (name, value, values))
         condition[2 + names.index(name)] = values.index(str(value))
     return condition
+
+
+def _m19_request(ply: int, band: str, extra: dict) -> tuple:
+    """``(band, extra)`` of an M19 request with what it implies filled in;
+    ``ValueError`` for what no M19 model was trained on."""
+    if "M" in extra:
+        raise ValueError("condition M: the M19 models were trained without it")
+    if ply == 0:
+        extra = {"ST": "nomate", **extra}
+        if extra["ST"] != "nomate":
+            raise ValueError("ply 0 is a diagram without any check: it has no mate")
+    if extra.get("ST") != "nomate":
+        return band, {**(SOUND_M19 if band == "sound" else {"ST": "mate"}), **extra}
+    if band not in ("sound", "none"):
+        raise ValueError("a diagram without a mate has no band")
+    allowed = NOMATE_CONDITIONS[:-1] if ply == 0 else NOMATE_CONDITIONS
+    bad = sorted(set(extra) - set(allowed))
+    if bad:
+        raise ValueError("a request without a mate at ply %d takes only %s, not %s"
+                         % (ply, ", ".join(allowed), ", ".join(bad)))
+    return "none", extra
+
+
+def asks_no_mate(model, condition) -> bool:
+    """Does the condition ask for a diagram without a mate (M19's ST=nomate)?"""
+    names = [name for name, _ in model.config.extra_conds]
+    return "ST" in names and int(condition[2 + names.index("ST")]) == 1
+
+
+def subtracted_condition(model, condition, text: str):
+    """``"yozume@1.5"`` -> ``(condition B, 1.5)`` for :func:`generate`: the
+    request for an alternative solution at the same ply and with the same T13, A
+    and H, everything else unspecified (M19: ST=mate).  ``(None, 0.0)`` for an
+    empty text or weight 0."""
+    if not text:
+        return None, 0.0
+    name, at, weight = text.partition("@")
+    try:
+        weight = float(weight)
+    except ValueError:
+        weight = math.nan
+    if name.strip() != "yozume" or not at or not 0 <= weight < math.inf:
+        raise ValueError("subtract %r: want yozume@W with a weight W >= 0, e.g. yozume@1.5" % text)
+    names = [n for n, _ in model.config.extra_conds]
+    if "YK" not in names:
+        raise ValueError("subtract needs an M18 or M19 model")
+    if asks_no_mate(model, condition):
+        raise ValueError("subtract yozume needs a request for a mate")
+    if weight == 0:
+        return None, 0.0
+    other = [int(condition[0]), BANDS["yozume"]] + [n for _, n in model.config.extra_conds]
+    for word in ("T13", "A", "H"):
+        other[2 + names.index(word)] = int(condition[2 + names.index(word)])
+    other[2 + names.index("YK")] = 1
+    if "ST" in names:
+        other[2 + names.index("ST")] = 0
+    return other, weight
 
 
 # ---------------------------------------------------------------- model
@@ -831,13 +926,17 @@ KING_SLOTS = tuple(s for s in range(81) if s % 9 >= 4)
 
 @torch.no_grad()
 def generate(model, condition, count: int, seed: int, device="cpu", rounds: int = 24,
-             temperature: float = 1.0, top_p: float = 0.95, redo_check: bool = True) -> list:
+             temperature: float = 1.0, top_p: float = 0.95, redo_check: bool = True,
+             subtract: str = "") -> list:
     """``count`` diagrams for one condition (:func:`make_condition`):
     ``[{"sfen", "line"}]``.  The defaults are the paper's decoding (R24RCP);
     ``top_p=1.0, redo_check=False`` is the plain decode.  Draw order: the king squares from a CPU
     generator, then per round one uniform score per slot (which slots to
     fill) and one draw per slot from a generator on ``device``, both seeded
-    with ``seed``."""
+    with ``seed``.
+
+    ``subtract="yozume@W"`` (M18, M19) runs the model twice per round and steers
+    away from alternative solutions (:func:`subtracted_condition`)."""
     device = torch.device(device)
     king_gen = torch.Generator().manual_seed(seed)
     gen = torch.Generator(device=device).manual_seed(seed)
@@ -846,8 +945,13 @@ def generate(model, condition, count: int, seed: int, device="cpu", rounds: int 
     cond = torch.tensor([list(condition)] * count, device=device)
     rows = torch.arange(count, device=device)
     total, vocab, moves = model.config.total_slots, model.config.out_vocab, model.config.line_prefix
-    # register slots are never filled; they stay MASK in every round
-    fillable = torch.arange(total, device=device) < (DIAGRAM_SLOTS if model.register_slots else total)
+    other, weight = subtracted_condition(model, condition, subtract)
+    if other is not None:
+        other = torch.tensor([other] * count, device=device)
+    # register slots are never filled, nor are the move slots of a diagram
+    # without a mate; they stay MASK in every round
+    no_line = model.register_slots or asks_no_mate(model, condition)
+    fillable = torch.arange(total, device=device) < (DIAGRAM_SLOTS if no_line else total)
     tokens = torch.full((count, total), MASK_ID, dtype=torch.long, device=device)
     tokens[rows, king] = KING_ID
     frozen = tokens != MASK_ID
@@ -858,6 +962,10 @@ def generate(model, condition, count: int, seed: int, device="cpu", rounds: int 
         side, immobile = side_stream(gen), immobile_ban(device)
     for round_ in range(rounds):
         logits = model(tokens, king, cond).float()
+        if other is not None:
+            away = model(tokens, king, other).float()
+            banned = torch.isneginf(logits) | torch.isneginf(away)
+            logits = (logits + weight * (logits - away)).masked_fill(banned, float("-inf"))
         if temperature != 1.0:
             logits = logits / temperature
         probs = torch.softmax(logits, dim=-1)
@@ -880,7 +988,7 @@ def generate(model, condition, count: int, seed: int, device="cpu", rounds: int 
     out = []
     for row in tokens.cpu().tolist():
         out.append({"sfen": diagram_sfen(row[:DIAGRAM_SLOTS]),
-                    "line": decode_line(row[DIAGRAM_SLOTS:]) if moves and not model.register_slots
+                    "line": decode_line(row[DIAGRAM_SLOTS:]) if moves and not no_line
                     else None})
     return out
 
@@ -899,22 +1007,26 @@ def parse_conditions(text: str) -> dict:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--model", default="m18-sft-large-k5-d2b-ema", choices=MODELS + M18_MODELS, metavar="NAME",
+    p.add_argument("--model", default="m18-sft-large-k5-d2b-ema", choices=MODELS + M18_MODELS + M19_MODELS, metavar="NAME",
                    help="a folder of the model repository (default %(default)s); the names are on the "
-                        "model card and in MODELS and M18_MODELS in this file")
+                        "model card and in MODELS, M18_MODELS and M19_MODELS in this file")
     p.add_argument("--repo-id", default=DEFAULT_REPO_ID,
                    help="another Hugging Face repository with the same folder names")
     p.add_argument("--revision", default="main", help="HF revision (branch, tag or commit)")
     p.add_argument("--weights-dir", default=None,
                    help="local dir with model.safetensors and config.json (no download)")
-    p.add_argument("--ply", type=int, default=3, help="target mate length: odd, 1-11 (M17) or 1-15 (M18)")
+    p.add_argument("--ply", type=int, default=3, help="target mate length: odd, 1-11 (M17) or 1-15 (M18, M19); M19 also takes "
+                        "17 (17 or longer) and 0 (no check at all, no mate)")
     p.add_argument("--band", default="sound", choices=tuple(BANDS),
                    help="verdict class asked for (default sound)")
     p.add_argument("--defenders", default=None, choices=dict(EXTRA_CONDITIONS)["T13"],
                    help="defender pieces on the board, king not counted (default unspecified)")
     p.add_argument("--cond", default="",
                    help="further conditions, e.g. 'T1=sac,H=1' "
-                   "(names in EXTRA_CONDITIONS; M18: EXTRA_CONDITIONS_M18)")
+                   "(names in EXTRA_CONDITIONS; M18: EXTRA_CONDITIONS_M18; M19: EXTRA_CONDITIONS_M19)")
+    p.add_argument("--subtract", default="", metavar="yozume@W",
+                   help="M18, M19: steer away from alternative solutions with weight W, at twice "
+                        "the computation (default off; 1.5 is a good start)")
     p.add_argument("--count", type=int, default=8)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--device", default="cpu", help="cpu, cuda, cuda:N or mps")
@@ -960,7 +1072,7 @@ def main(argv=None) -> int:
         raise SystemExit(str(error))
     try:
         results = generate(model, condition, args.count, args.seed, args.device,
-                           **decoding_kwargs(args))
+                           subtract=args.subtract, **decoding_kwargs(args))
     except ValueError as error:
         raise SystemExit(str(error))
     for n, res in enumerate(results, 1):

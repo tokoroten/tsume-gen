@@ -33,14 +33,15 @@ This downloads a small model (30 MB) and draws four generated diagrams as text, 
 | The paper itself (PDF and figures) | [`paper/`](paper/README.md) in this repository | released |
 | Problem generation in the browser | <https://tsume.quest/generate> | live (not part of this repository) |
 | Not in the paper: the previous generation of weights, M17 (up to 11 plies), and its training data | <https://huggingface.co/tokoroten-jp/tsume-gen>, <https://huggingface.co/datasets/tokoroten-jp/tsume-gen-m17-pretraining> | released |
+| Not in the paper: M19, a later and larger generator (17 plies or longer; [M19 weights](#m19-weights)) | <https://huggingface.co/tokoroten-jp/tsume-gen> | weights released; the training data is not |
 
 ## Contents
 
 | Path | What it is |
 | --- | --- |
 | [`solver/`](solver/README.md) | The Rust tsume solver (crate `tsume-solver`): exact forced-mate search, the composition rules, and the JSON-lines stages `validate`, `solve` and `reduce` that judge a diagram. The subcommands that built diagrams of the dataset (`distill`, `extend`, `mine`) are part of the solver and are included. |
-| [`generator/`](generator/README.md) | `generate_min.py`: the generator's inference code (PyTorch) in one file: the model, weight loading, the condition inputs, the unmasking decode and the output as SFEN plus the first moves of the main line. It reads the paper's weights (M18) and those of the previous generation (M17). It also runs on its own (`python generator/generate_min.py --help`). |
-| [`examples/`](examples/README.md) | `generate_and_judge.py`: the sample: download weights from Hugging Face, generate diagrams, judge them with the solver. `quickstart_m18.py` and `conditions_m18.py`: short samples of the paper's weights (M18), without the solver. |
+| [`generator/`](generator/README.md) | `generate_min.py`: the generator's inference code (PyTorch) in one file: the model, weight loading, the condition inputs, the unmasking decode and the output as SFEN plus the first moves of the main line. It reads the paper's weights (M18), those of the previous generation (M17) and M19, a later model that is not in the paper. It also runs on its own (`python generator/generate_min.py --help`). |
+| [`examples/`](examples/README.md) | `generate_and_judge.py`: the sample: download weights from Hugging Face, generate diagrams, judge them with the solver. `quickstart_m18.py` and `conditions_m18.py`: short samples of the paper's weights (M18), without the solver. `quickstart_m19.py`: the same for M19. |
 | [`paper/`](paper/README.md) | The paper (PDF, Japanese) and its figures. Copyright IPSJ; not under the MIT License. |
 | [`requirements.txt`](requirements.txt) | Python packages for `generator/` and the sample. |
 | [`training/`](training/README.md) | The training code: rebuilding the pre-training data from the Hugging Face datasets, byte for byte (`restore_m18.py`, `restore_m17.py`), pre-training (`pretrain.py`), the RL of the paper (`rl.py`) and that of the previous generation (`rl_m17.py`). Its packages are in `training/requirements.txt`. |
@@ -135,19 +136,19 @@ On x86_64 the build targets x86-64-v3 (AVX2, BMI2; `solver/.cargo/config.toml`, 
 
 Squares in the reasons are USI squares (file 1–9, rank `a`–`i`). In the solver's own records (the `reduce` stage's `reduction.removed`), a square is a number 0–80 instead: `rank * 9 + column`, with rank 0 = `a` and column 0 = file 9, so square `n` is file `9 - n % 9`, rank `"abcdefghi"[n // 9]` (60 is `3g`, 0 is `9a`, 80 is `1i`).
 
-**`line` and the main line.** `line` is the model's own guess at the first moves (five for the paper's generator, three for the M17 models; see [M18 weights](#m18-weights)), made together with the diagram; `mainLine` is the solver's designated main line. They often differ, even for a `sound` diagram. For example (run with `--model branch-rl-large --ply 5 --count 64 --seed 7 --json` on a CPU; row 39), the model proposed `G*4h 5h5i 3f5f`, whose third move has no piece to move, while the solver mates with `3i4i`, in 3 plies instead of the 5 asked for:
+**`line` and the main line.** `line` is the model's own guess at the first moves (five for the paper's generator and M19, three for the M17 models; see [M18 weights](#m18-weights)), made together with the diagram; `mainLine` is the solver's designated main line. They often differ, even for a `sound` diagram. For example (run with `--model branch-rl-large --ply 5 --count 64 --seed 7 --json` on a CPU; row 39), the model proposed `G*4h 5h5i 3f5f`, whose third move has no piece to move, while the solver mates with `3i4i`, in 3 plies instead of the 5 asked for:
 
 ```
 {"sfen": "9/9/9/3+R5/9/9/9/4k4/6G2 b Gr2b2g4s4n4l18p 1", "line": ["G*4h", "5h5i", "3f5f"], "verdict": "sound", "reasons": [], "matePly": 3, "mainLine": ["G*4h", "5h5i", "3i4i"], "normalizedSfen": "9/9/9/3+R5/9/9/9/4k4/6G2 b Gr2b2g4s4n4l18p 1", "index": 39, "model": "branch-rl-large", "targetPly": 5, "seed": 7, "batchSize": 256}
 ```
 
-Each `--json` row ends with where it came from: `model` (the name in the weights' `config.json`), `targetPly` (`--ply`), `seed` (`--seed`) and `batchSize` (`--batch-size`; the diagrams depend on it, see [Generating many puzzles](#generating-many-puzzles)). With `--sfen` these four are `null`. They are in every `--json` row so that the output of several runs can be mixed and still traced, and so that shared diagrams keep their origin (see "Where the data comes from"). The plain text output has none of them.
+Each `--json` row ends with where it came from: `model` (the name in the weights' `config.json`), `targetPly` (`--ply`), `seed` (`--seed`) and `batchSize` (`--batch-size`; the diagrams depend on it, see [Generating many puzzles](#generating-many-puzzles)). With `--sfen` these four are `null`. `cond` and `subtract` follow when `--cond` or `--subtract` was given. They are in every `--json` row so that the output of several runs can be mixed and still traced, and so that shared diagrams keep their origin (see "Where the data comes from"). The plain text output has none of them.
 
-- `--model`: the M18 weights (`m18*`, see [M18 weights](#m18-weights)), among them the paper's generator `m18-sft-large-k5-d2b-ema` (the default); or the previous generation, M17: `sft-small`, `sft-medium`, `sft-large`, `branch-rl-large` or `branch-rl-large-ema`, and the comparison runs on the model card, `rl-indep-large-s0`, `rl-indep-large-s1`, `rl-branchonly-large-s0` and `rl-branchonly-large-s1`, each also with `-ema`. For weights in another Hugging Face repository use `--repo-id` (and `--revision`); its folders must have one of these names. for files on disk, `--weights-dir DIR` (a directory with `config.json` and `model.safetensors`; nothing is downloaded).
-- `--ply` (1, 3, 5, 7, 9 or 11; with an M18 model also 13 or 15), `--count`, `--seed`, `--device` (`cpu`, `cuda`, `cuda:N` or `mps`); `--defenders` (`0`–`5` or `6+`) conditions on the number of the defender's pieces on the board, king not counted (default: unspecified).
+- `--model`: the M18 weights (`m18*`, see [M18 weights](#m18-weights)), among them the paper's generator `m18-sft-large-k5-d2b-ema` (the default); the M19 weights `m19-sft-xl-ema` and `m19-sft-xl` ([M19 weights](#m19-weights)); or the previous generation, M17: `sft-small`, `sft-medium`, `sft-large`, `branch-rl-large` or `branch-rl-large-ema`, and the comparison runs on the model card, `rl-indep-large-s0`, `rl-indep-large-s1`, `rl-branchonly-large-s0` and `rl-branchonly-large-s1`, each also with `-ema`. For weights in another Hugging Face repository use `--repo-id` (and `--revision`); its folders must have one of these names. for files on disk, `--weights-dir DIR` (a directory with `config.json` and `model.safetensors`; nothing is downloaded).
+- `--ply` (1, 3, 5, 7, 9 or 11; with an M18 or M19 model also 13 or 15; M19 also 17 and 0, see [M19 weights](#m19-weights)), `--count`, `--seed`, `--device` (`cpu`, `cuda`, `cuda:N` or `mps`); `--defenders` (`0`–`5` or `6+`) conditions on the number of the defender's pieces on the board, king not counted (default: unspecified). `--cond` and `--subtract` are explained under [The generator on its own](#the-generator-on-its-own).
 - Decoding: `--rounds` (default 24), `--temperature` (default 1.0), `--top-p` (default 0.95; 1.0 turns it off) and `--no-redo-check` (turns off redrawing a round that broke a hard rule). `--plain` is short for `--top-p 1.0 --no-redo-check`. The defaults are the paper's decoding (§3.3), at temperature 1.0. With redo-check, a diagram never has more pieces of a type than a shogi set, two unpromoted pawns of one side on a file, or a piece that can never move (a check on the defender king can still slip through its last step); without it, such diagrams are reported as `invalid`.
 - `--solver` (or the environment variable `TSUME_SOLVER_BIN`) names the solver binary; `--skip-reduce` skips rule D; `--threads` sets the solver's threads (default: all cores; see "Threads and memory").
-- `--max-ply` is the solver's search bound. The default 13 (15 with `--ply 15`) is for speed. No setting of it reproduces the paper's evaluation numbers, which come from another judge (see [Status](#status)) on its own samples. With 13, a diagram whose only mate takes 15 plies is reported as not mating.
+- `--max-ply` is the solver's search bound. The default 13 (15 with `--ply 15`, 25 with `--ply 17`) is for speed. No setting of it reproduces the paper's evaluation numbers, which come from another judge (see [Status](#status)) on its own samples. With 13, a diagram whose only mate takes 15 plies is reported as not mating.
 - `--sfen SFEN` (repeatable) judges the given positions instead of generating; no model is loaded.
 - `--batch-size` (default 256): see [Generating many puzzles](#generating-many-puzzles).
 - Generation is deterministic for a seed on one device type; different devices give different diagrams for the same seed.
@@ -181,6 +182,24 @@ model, _ = gm.load_model(weights)
 print(gm.judge_guess(model, weights, ["4k4/9/4P4/9/9/9/9/9/9 b G 1"]))   # SFENs
 ```
 
+### M19 weights
+
+M19 (2026-12) is one larger model made after the paper: 203.7 million parameters, pre-training only. **It is not in the paper.** The paper's generator is M18, and that stays the default here. The weights are `m19-sft-xl-ema` (start with this one) and `m19-sft-xl` (the raw weights), 815 MB each.
+
+```bash
+.venv/bin/python examples/quickstart_m19.py                                                       # generate only
+.venv/bin/python examples/generate_and_judge.py --model m19-sft-xl-ema --ply 9 --count 8 --subtract yozume@1.5
+.venv/bin/python examples/generate_and_judge.py --model m19-sft-xl-ema --ply 17 --count 8 --subtract yozume@1.5
+.venv/bin/python examples/generate_and_judge.py --model m19-sft-xl-ema --ply 0 --count 8           # no check, no mate
+# Windows: .venv\Scripts\python examples/...
+```
+
+- `--ply 17` means 17 plies **or longer**; the sample then searches up to 25 plies (`--max-ply` changes it), and "sound at the target length" counts every sound problem of 17 plies or more.
+- `--ply 0` asks for a diagram without any check, and `--cond ST=nomate` for one without a mate, where `--ply 9` means at most five checks in a row (9 = 2 × 5 − 1). Their `line` is `null`. The sample's summary counts those in which the solver found no mate within `--max-ply`; that is not a proof that there is none.
+- `--subtract yozume@W` steers away from alternative solutions: every round also runs the model on the request for a diagram that has one, and moves away from it. It is off by default and doubles the generation time; 1.5 is a good start. It works with the M18 weights too, not with M17.
+- `DF` (`1`–`7`, 7 the hardest) asks for a difficulty among problems of the same length. `DK` is split into `KA`, `IN` and `NM`; `M` cannot be asked. The values are in `EXTRA_CONDITIONS_M19` in `generator/generate_min.py`.
+- Measured yields, limits and the origin of the training data are on the [model card](https://huggingface.co/tokoroten-jp/tsume-gen). Its M19 yields were judged under a later version of the rules (0.21.0) than the solver here (0.19.0), and by another judge, so counts made with this sample will differ from them.
+
 ### Generating many puzzles
 
 Use `--json` and redirect stdout to a file; each line is one diagram with its verdict:
@@ -205,12 +224,14 @@ Use `--json` and redirect stdout to a file; each line is one diagram with its ve
 .venv/bin/python generator/generate_min.py --ply 5 --count 8 --seed 1
 .venv/bin/python generator/generate_min.py --ply 7 --band sound --cond "T1=sac,H=1"
 .venv/bin/python generator/generate_min.py --model m18-rl-b2 --ply 11 --cond "FIN=3"
+.venv/bin/python generator/generate_min.py --model m19-sft-xl-ema --ply 9 --cond "DF=6" --subtract yozume@1.5
 ```
 
-It takes the sample's `--model`, `--repo-id`, `--revision`, `--weights-dir`, `--ply`, `--defenders`, `--count`, `--seed`, `--device` and decoding options, and two more conditions:
+It takes the sample's `--model`, `--repo-id`, `--revision`, `--weights-dir`, `--ply`, `--defenders`, `--cond`, `--subtract`, `--count`, `--seed`, `--device` and decoding options, and `--band`:
 
 - `--band` (default `sound`): the verdict class asked for: `sound` (no alternative mate on the main line), `yozume` (with such alternatives), `defect` (other rule defects) or `none` (unspecified).
-- `--cond NAME=VALUE,...`: further conditions, listed in `EXTRA_CONDITIONS` in the file: `T1`–`T12` are techniques on the main line (for example `T1` = `none`, `sac` or `free_sac`; most others `no` / `yes`), `T13` the defender's board pieces (what `--defenders` sets), `A` the attacker's board pieces, `H` the attacker's pieces in hand, and `M` the route by which the training row was made. A name left out is unspecified. The M18 models take four more (`EXTRA_CONDITIONS_M18`): `YK` (alternative solution: `none`, `yes`), `DK` (defect: `none`, `komaAmari`, `inert`, `komaAmari+inert`, `nonMinimal`), `UFZ` (the line turns on avoiding a pawn-drop mate: `none`, `dakai`, `kaihi`) and `FIN` (pieces on the board at the end, king included: `3`, `4`, `5+`), and `M` also takes `repair`.
+- `--cond NAME=VALUE,...`: further conditions, listed in `EXTRA_CONDITIONS` in the file: `T1`–`T12` are techniques on the main line (for example `T1` = `none`, `sac` or `free_sac`; most others `no` / `yes`), `T13` the defender's board pieces (what `--defenders` sets), `A` the attacker's board pieces, `H` the attacker's pieces in hand, and `M` the route by which the training row was made. A name left out is unspecified. The M18 models take four more (`EXTRA_CONDITIONS_M18`): `YK` (alternative solution: `none`, `yes`), `DK` (defect: `none`, `komaAmari`, `inert`, `komaAmari+inert`, `nonMinimal`), `UFZ` (the line turns on avoiding a pawn-drop mate: `none`, `dakai`, `kaihi`) and `FIN` (pieces on the board at the end, king included: `3`, `4`, `5+`), and `M` also takes `repair`. M19's list is `EXTRA_CONDITIONS_M19` (see [M19 weights](#m19-weights)).
+- `--subtract yozume@W`: M18 and M19 only; see [M19 weights](#m19-weights).
 
 The output is not judged; pass the SFENs to the sample with `--sfen`, or to the solver stages.
 
@@ -274,6 +295,8 @@ The other training diagrams were found by random placement, extended backwards f
 
 The M17 weights were pre-trained on an earlier and smaller selection of the same database, as it stood on 2026-11-03: a later state than the dataset's v4 (2026-11-01), which holds about 82 % of the rows. It is published as tokoroten-jp/tsume-gen-m17-pretraining (<https://huggingface.co/datasets/tokoroten-jp/tsume-gen-m17-pretraining>), and `training/restore_m17.py` rebuilds the trainer's input files from it byte for byte. The same two third-party sources apply.
 
+M19 was pre-trained on a later selection, which is not published. It includes diagrams derived from both third-party sources above.
+
 ## License
 
 - Code: MIT ([LICENSE](LICENSE)), except `paper/`.
@@ -298,7 +321,7 @@ If you use only the dataset, you may instead cite it as in the CITATION.cff on t
 
 ## Status
 
-As of 2026-12-25.
+As of 2026-12-30.
 
 **The default model changed on 2026-12-25** from `branch-rl-large` (M17) to the paper's generator, `m18-sft-large-k5-d2b-ema`. `--model branch-rl-large` gives the earlier behaviour.
 

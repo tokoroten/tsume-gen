@@ -6,6 +6,7 @@
     pip install -r requirements.txt
     python examples/generate_and_judge.py --ply 3 --count 8
     python examples/generate_and_judge.py --model m18-rl-b2 --ply 9 --count 256
+    python examples/generate_and_judge.py --model m19-sft-xl-ema --ply 17 --subtract yozume@1.5
 
 Steps:
 
@@ -19,10 +20,16 @@ Steps:
    temperature 1.0, random order, top-p 0.95, redo-check, defender king on
    files 1-5); ``--rounds``, ``--temperature``, ``--top-p`` and
    ``--no-redo-check`` change it, ``--plain`` drops top-p and redo-check.
+   ``--cond`` and ``--subtract`` are those of ``generate_min.py``.
 3. Judge every diagram with the Rust solver: ``validate`` (strict tsume
    structure, the defender holds the remaining pieces), ``solve`` (forced mate
    and the composition rules A-C, F, G) and ``reduce`` (rule D: no piece can
    be removed).  ``solver/README.md`` lists the rules.
+
+With an M19 model ``--ply 17`` asks for 17 plies or longer, and ``--ply 0`` or
+``--cond ST=nomate`` for a diagram without a mate.  Such a diagram has no
+``line``; the solver answers ``rejected`` with ``no_forced_mate_within_bound``
+when it finds no mate within ``--max-ply``.  That is not a proof that there is none.
 
 The verdict ``sound`` means the diagram passed all of them; with ``--skip-reduce`` a
 diagram that passed ``solve`` is ``mate`` (rule D not checked).
@@ -62,6 +69,9 @@ import generate_min as gm  # noqa: E402
 #: The sample's default solver bound (for speed; the paper used another
 #: judge) and node budget.
 GATE_MAX_PLY = 13
+#: The bound for M19's ``--ply 17``, which means 17 plies or longer.
+OPEN_PLY = 17
+OPEN_MAX_PLY = 25
 GATE_BUDGET = 10_000_000
 #: Diagrams per batch (generate, judge, print).  Large enough that the
 #: solver's threads stay busy and a GPU gets a useful batch; small enough
@@ -89,7 +99,8 @@ def default_solver() -> Path:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--model", default="m18-sft-large-k5-d2b-ema", choices=gm.MODELS + gm.M18_MODELS, metavar="NAME",
+    p.add_argument("--model", default="m18-sft-large-k5-d2b-ema", choices=gm.MODELS + gm.M18_MODELS + gm.M19_MODELS,
+                   metavar="NAME",
                    help="a folder of the model repository (default %(default)s); the names are on the "
                         "model card and in generator/generate_min.py")
     p.add_argument("--repo-id", default=gm.DEFAULT_REPO_ID,
@@ -97,9 +108,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--revision", default="main", help="HF revision (branch, tag or commit)")
     p.add_argument("--weights-dir", default=None,
                    help="local dir with model.safetensors and config.json (no download)")
-    p.add_argument("--ply", type=int, default=3, help="target mate length (odd, 1-11; M18 models 1-15)")
+    p.add_argument("--ply", type=int, default=3, help="target mate length (odd, 1-11; M18 and M19 models 1-15; M19 also 17 = "
+                        "17 or longer, and 0 = no check at all, no mate)")
     p.add_argument("--defenders", default=None, choices=dict(gm.EXTRA_CONDITIONS)["T13"],
                    help="defender pieces on the board, king not counted (default unspecified)")
+    p.add_argument("--cond", default="",
+                   help="further conditions, e.g. 'FIN=3' (names in EXTRA_CONDITIONS, "
+                        "EXTRA_CONDITIONS_M18 and EXTRA_CONDITIONS_M19 in generator/generate_min.py)")
+    p.add_argument("--subtract", default="", metavar="yozume@W",
+                   help="M18, M19: steer away from alternative solutions with weight W, at twice "
+                        "the computation (default off; 1.5 is a good start)")
     p.add_argument("--count", type=int, default=8)
     p.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
                    help="diagrams generated, judged and printed at a time (default %d); "
@@ -111,7 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="tsume-solver binary (default: $TSUME_SOLVER_BIN or "
                         "solver/target/release/tsume-solver)")
     p.add_argument("--max-ply", type=int, default=None,
-                   help="solver search bound (default %d, or --ply when that is longer)" % GATE_MAX_PLY)
+                   help="solver search bound (default %d, or --ply when that is longer; %d with "
+                        "--ply %d)" % (GATE_MAX_PLY, OPEN_MAX_PLY, OPEN_PLY))
     p.add_argument("--node-budget", type=int, default=GATE_BUDGET, help="solver node budget")
     p.add_argument("--threads", type=int, default=0, help="solver threads (0 = all cores)")
     p.add_argument("--skip-reduce", action="store_true",
@@ -226,25 +245,35 @@ def usi_square(square):
 def row_origin(args, meta) -> dict:
     """Where a ``--json`` row came from: the model (its ``config.json`` name),
     the target mate length, ``--seed`` and ``--batch-size`` (the diagrams
-    depend on both); all null for ``--sfen``, which generates nothing."""
+    depend on both); all null for ``--sfen``, which generates nothing.  ``cond``
+    and ``subtract`` are added when they were given."""
     if meta is None:
         return {"model": None, "targetPly": None, "seed": None, "batchSize": None}
-    return {"model": meta.get("name", args.model), "targetPly": args.ply, "seed": args.seed,
-            "batchSize": args.batch_size}
+    origin = {"model": meta.get("name", args.model), "targetPly": args.ply, "seed": args.seed,
+              "batchSize": args.batch_size}
+    origin.update((k, getattr(args, k)) for k in ("cond", "subtract") if getattr(args, k))
+    return origin
+
+
+def meets_ply(ply: int, target: int) -> bool:
+    """Is the mate length what ``--ply`` asked for (17: 17 or longer)?"""
+    return ply == target or target == OPEN_PLY and ply > target
 
 
 # ---------------------------------------------------------------- main
 
-def print_rows(results: list, args, first: int, out, origin=None) -> None:
+def print_rows(results: list, args, first: int, out, origin=None, no_mate: bool = False) -> None:
     """Print one batch (``first``: the run-wide index before it) and flush.
-    ``origin``: the keys every ``--json`` row ends with (:func:`row_origin`)."""
+    ``origin``: the keys every ``--json`` row ends with (:func:`row_origin`).
+    ``no_mate``: the diagrams were asked to have no mate."""
     for n, res in enumerate(results, first + 1):
         if args.json:
             row = dict(res, index=n, **(origin or {}))
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
             continue
-        target = "" if res["matePly"] is None or args.sfen else (
-            " (target %d)" % args.ply if res["matePly"] != args.ply else "")
+        target = "" if res["matePly"] is None or args.sfen else " (target no mate)" if no_mate else (
+            "" if meets_ply(res["matePly"], args.ply) else
+            " (target %d%s)" % (args.ply, "+" if args.ply == OPEN_PLY else ""))
         mate = "" if res["matePly"] is None else " mate in %d%s" % (res["matePly"], target)
         out.write("%2d %-11s%s  %s\n" % (n, res["verdict"], mate, res["sfen"]))
         if res["mainLine"]:
@@ -257,7 +286,8 @@ def print_rows(results: list, args, first: int, out, origin=None) -> None:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_ply is None:
-        args.max_ply = GATE_MAX_PLY if args.sfen else max(GATE_MAX_PLY, args.ply)
+        args.max_ply = (GATE_MAX_PLY if args.sfen else OPEN_MAX_PLY if args.ply == OPEN_PLY
+                        else max(GATE_MAX_PLY, args.ply))
     gm.lf_stdout()   # LF line ends on every OS
     if args.batch_size < 1:
         raise SystemExit("--batch-size must be at least 1")
@@ -269,16 +299,20 @@ def main(argv=None) -> int:
                          "--release, or pass --solver)" % solver)
     t0 = time.perf_counter()
     meta = model = condition = None
+    no_mate = False
     total = len(args.sfen) if args.sfen else args.count
     if not args.sfen:   # --sfen: judge the given positions; no model, no download
         weights = Path(args.weights_dir) if args.weights_dir else gm.fetch_weights(
             args.model, args.repo_id, args.revision)
         model, meta = gm.load_model(weights, args.device)
-        extra = {"T13": args.defenders} if args.defenders else {}
+        extra = gm.parse_conditions(args.cond)
+        if args.defenders:
+            extra["T13"] = args.defenders
         try:
             condition = gm.make_condition(model, args.ply, "sound", extra=extra)
         except ValueError as error:
-            raise SystemExit("--ply / --defenders: %s" % error)
+            raise SystemExit("--ply / --defenders%s: %s" % (" / --cond" if args.cond else "", error))
+        no_mate = gm.asks_no_mate(model, condition)
     t1 = time.perf_counter()
     seconds_generate = seconds_judge = 0.0
     counts, on_target = {}, 0
@@ -292,7 +326,8 @@ def main(argv=None) -> int:
         else:
             try:
                 samples = gm.generate(model, condition, size, batch_seed(args.seed, batch),
-                                      args.device, **gm.decoding_kwargs(args))
+                                      args.device, subtract=args.subtract,
+                                      **gm.decoding_kwargs(args))
             except ValueError as error:
                 raise SystemExit(str(error))
         tb = time.perf_counter()
@@ -300,11 +335,14 @@ def main(argv=None) -> int:
         tc = time.perf_counter()
         seconds_generate += tb - ta
         seconds_judge += tc - tb
-        print_rows(results, args, first, sys.stdout, row_origin(args, meta))
+        print_rows(results, args, first, sys.stdout, row_origin(args, meta), no_mate)
         for res in results:
             counts[res["verdict"]] = counts.get(res["verdict"], 0) + 1
-            if meta is not None and res["verdict"] == "sound" and res["matePly"] == args.ply:
-                on_target += 1
+            if no_mate:
+                on_target += (res["verdict"] == "rejected"
+                              and "no_forced_mate_within_bound" in res["reasons"])
+            elif meta is not None and res["verdict"] == "sound":
+                on_target += meets_ply(res["matePly"], args.ply)
         if batches > 1:
             print("batch %d/%d: %d of %d done" % (batch + 1, batches, first + size, total),
                   file=sys.stderr, flush=True)
@@ -314,11 +352,11 @@ def main(argv=None) -> int:
               file=sys.stderr)
         print("seconds: judge %.1f" % seconds_judge, file=sys.stderr)
         return 0
-    print("model %s (%s parameters, %s steps), ply %d, %d samples: %s; sound at the target "
-          "length: %d" % (meta.get("name", args.model), meta.get("parameters"),
-                          meta.get("steps"), args.ply,
-                          done, json.dumps(counts, sort_keys=True), on_target),
-          file=sys.stderr)
+    goal = "no mate found within %d plies" % args.max_ply if no_mate else (
+        "sound at the target length")
+    print("model %s (%s parameters, %s steps), ply %d, %d samples: %s; %s: %d"
+          % (meta.get("name", args.model), meta.get("parameters"), meta.get("steps"), args.ply,
+             done, json.dumps(counts, sort_keys=True), goal, on_target), file=sys.stderr)
     print("seconds: load %.1f, generate %.1f, judge %.1f" % (t1 - t0, seconds_generate,
                                                              seconds_judge), file=sys.stderr)
     return 0
